@@ -77,11 +77,9 @@ jobs:
           Write-Host "本次发布版本：$version"
 
       - name: 同步版本号到项目文件
-        shell: pwsh
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          node -e "const fs=require('fs');const v=process.env.VERSION;for(const p of ['package.json','src-tauri/tauri.conf.json']){let s=fs.readFileSync(p,'utf8');s=s.replace(/\"version\":\s*\"[^\"]+\"/,'\"version\": \"'+v+'\"');fs.writeFileSync(p,s);}let c=fs.readFileSync('src-tauri/Cargo.toml','utf8');c=c.replace(/^version = \"[^\"]+\"/m,'version = \"'+v+'\"');fs.writeFileSync('src-tauri/Cargo.toml',c);"
+        run: node scripts/sync-version.mjs
 
       - name: 校验签名密钥
         shell: pwsh

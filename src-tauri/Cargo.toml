@@ -27,6 +27,9 @@ rust_xlsxwriter = "0.79"
 # 锁定 zip 2.5.0：zip 2.6+ 把 ZipFile 改为泛型 ZipFile<'a, R>，
 # 而 calamine 0.26.1 仍按 ZipFile<'a> 使用，升级后无法编译（E0107）。
 zip = "=2.5.0"
+# 显式开启 alloc：NaiveDateTime::format（转换 Excel 日期单元格用）需要该 feature，
+# calamine 传递进来的 chrono 未启用它。
+chrono = { version = "0.4", default-features = false, features = ["alloc"] }
 
 [profile.release]
 panic = "abort"

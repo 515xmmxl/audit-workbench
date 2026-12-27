@@ -12,8 +12,11 @@ export const updater = reactive({
   notes: "",
   error: "",
   progress: 0,
-  update: null as Update | null,
 });
+
+// Update 实例的 rid 存放在类私有槽中，被 Vue 响应式 Proxy 包裹后安装时会读不到私有成员而报错，
+// 因此用普通变量持有，不放入 reactive
+let pendingUpdate: Update | null = null;
 
 /** 检查更新；silent=true 用于启动时静默检查（失败不弹窗打扰） */
 export async function checkForUpdate(silent = false): Promise<void> {
@@ -29,7 +32,7 @@ export async function checkForUpdate(silent = false): Promise<void> {
       }
       return;
     }
-    updater.update = update;
+    pendingUpdate = update;
     updater.version = update.version;
     updater.notes = update.body ?? "";
     updater.status = "available";
@@ -49,7 +52,7 @@ export async function checkForUpdate(silent = false): Promise<void> {
 
 /** 用户主动更新时弹窗确认，确认后下载安装 */
 export async function requestInstall(): Promise<void> {
-  const update = updater.update;
+  const update = pendingUpdate;
   if (!update) return;
   const ok = await confirm(
     `发现新版本 v${update.version}${update.body ? "\n\n更新说明：\n" + update.body : ""}\n\n是否现在下载并安装？安装完成后应用会自动重启。`,
@@ -65,7 +68,7 @@ export async function requestInstall(): Promise<void> {
 
 /** 下载并安装已发现的更新，完成后重启应用 */
 export async function installUpdate(): Promise<void> {
-  const update = updater.update;
+  const update = pendingUpdate;
   if (!update) return;
   updater.status = "downloading";
   updater.progress = 0;

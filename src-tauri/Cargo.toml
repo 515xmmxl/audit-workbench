@@ -24,6 +24,9 @@ serde_json = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }
 calamine = { version = "0.26", features = ["dates"] }
 rust_xlsxwriter = "0.79"
+# 锁定 zip 2.5.0：zip 2.6+ 把 ZipFile 改为泛型 ZipFile<'a, R>，
+# 而 calamine 0.26.1 仍按 ZipFile<'a> 使用，升级后无法编译（E0107）。
+zip = "=2.5.0"
 
 [profile.release]
 panic = "abort"

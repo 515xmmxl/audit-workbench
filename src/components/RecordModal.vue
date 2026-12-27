@@ -1,0 +1,418 @@
+<script setup lang="ts">
+import { computed, reactive, ref, watch } from "vue";
+import { message } from "@tauri-apps/plugin-dialog";
+import { api } from "../api";
+import {
+  AUDIT_TYPES,
+  ISSUE_CATEGORIES,
+  ISSUE_STATUS,
+  PLAN_LEVELS,
+  PLAN_STATUS,
+  PROJECT_STATUS,
+  REG_CATEGORIES,
+  YES_NO,
+} from "../options";
+import { reload, store, ui } from "../store";
+import type { Issue, Plan, Project, Regulation, TableKey } from "../types";
+import { centsToYuanInput, errText, normDate, yuanToCents } from "../utils";
+
+const kind = ref<TableKey>("projects");
+const saving = ref(false);
+
+const kindNames: Record<TableKey, string> = {
+  projects: "项目",
+  issues: "问题",
+  plans: "计划",
+  regulations: "法规",
+};
+const title = computed(() => {
+  if (!ui.modal) return "";
+  return `${ui.modal.record ? "编辑" : "新增"}${kindNames[kind.value]}`;
+});
+
+/* ---------------- 表单模型 ---------------- */
+const pf = reactive({
+  id: 0,
+  seq: "",
+  name: "",
+  reportNo: "",
+  businessMode: "",
+  auditType: AUDIT_TYPES[0],
+  status: PROJECT_STATUS[0],
+  audited: YES_NO[0],
+  manager: "",
+  accountant: "",
+  chief: "",
+  planId: "",
+  contractAmount: "",
+  settlementAmount: "",
+  mgmtFeeRate: "",
+  mgmtFeePayable: "",
+  salaryPayable: "",
+  paidTotal: "",
+  bookProfit: "",
+  profitLoss: "",
+  riskDepositPayable: "",
+  riskDepositPaid: "",
+  handoverDate: "",
+  reportDate: "",
+  submitDate: "",
+  decisionDate: "",
+  remark: "",
+});
+
+const ifm = reactive({
+  id: 0,
+  description: "",
+  category: ISSUE_CATEGORIES[0],
+  unit: "",
+  status: ISSUE_STATUS[0],
+  foundDate: "",
+  dueDate: "",
+  closeDate: "",
+  remark: "",
+});
+
+const plf = reactive({
+  id: 0,
+  name: "",
+  level: PLAN_LEVELS[0],
+  auditType: AUDIT_TYPES[0],
+  auditedUnit: "",
+  owner: "",
+  startDate: "",
+  endDate: "",
+  status: PLAN_STATUS[0],
+  remark: "",
+});
+
+const rf = reactive({
+  id: 0,
+  title: "",
+  category: REG_CATEGORIES[0],
+  docNo: "",
+  summary: "",
+  url: "",
+  updatedDate: "",
+});
+
+watch(
+  () => ui.modal,
+  (m) => {
+    if (!m) return;
+    kind.value = m.kind;
+    if (m.kind === "projects") {
+      const r = m.record as Project | null;
+      Object.assign(pf, {
+        id: r?.id ?? 0,
+        seq: r?.seq ?? "",
+        name: r?.name ?? "",
+        reportNo: r?.reportNo ?? "",
+        businessMode: r?.businessMode ?? "",
+        auditType: r?.auditType || AUDIT_TYPES[0],
+        status: r?.status || PROJECT_STATUS[0],
+        audited: r?.audited || YES_NO[0],
+        manager: r?.manager ?? "",
+        accountant: r?.accountant ?? "",
+        chief: r?.chief ?? "",
+        planId: r?.planId != null ? String(r.planId) : "",
+        contractAmount: centsToYuanInput(r?.contractAmount),
+        settlementAmount: centsToYuanInput(r?.settlementAmount),
+        mgmtFeeRate: r?.mgmtFeeRate ?? "",
+        mgmtFeePayable: centsToYuanInput(r?.mgmtFeePayable),
+        salaryPayable: centsToYuanInput(r?.salaryPayable),
+        paidTotal: centsToYuanInput(r?.paidTotal),
+        bookProfit: centsToYuanInput(r?.bookProfit),
+        profitLoss: centsToYuanInput(r?.profitLoss),
+        riskDepositPayable: centsToYuanInput(r?.riskDepositPayable),
+        riskDepositPaid: centsToYuanInput(r?.riskDepositPaid),
+        handoverDate: r?.handoverDate ?? "",
+        reportDate: r?.reportDate ?? "",
+        submitDate: r?.submitDate ?? "",
+        decisionDate: r?.decisionDate ?? "",
+        remark: r?.remark ?? "",
+      });
+    } else if (m.kind === "issues") {
+      const r = m.record as Issue | null;
+      Object.assign(ifm, {
+        id: r?.id ?? 0,
+        description: r?.description ?? "",
+        category: r?.category || ISSUE_CATEGORIES[0],
+        unit: r?.unit ?? "",
+        status: r?.status || ISSUE_STATUS[0],
+        foundDate: r?.foundDate ?? "",
+        dueDate: r?.dueDate ?? "",
+        closeDate: r?.closeDate ?? "",
+        remark: r?.remark ?? "",
+      });
+    } else if (m.kind === "plans") {
+      const r = m.record as Plan | null;
+      Object.assign(plf, {
+        id: r?.id ?? 0,
+        name: r?.name ?? "",
+        level: r?.level || PLAN_LEVELS[0],
+        auditType: r?.auditType || AUDIT_TYPES[0],
+        auditedUnit: r?.auditedUnit ?? "",
+        owner: r?.owner ?? "",
+        startDate: r?.startDate ?? "",
+        endDate: r?.endDate ?? "",
+        status: r?.status || PLAN_STATUS[0],
+        remark: r?.remark ?? "",
+      });
+    } else {
+      const r = m.record as Regulation | null;
+      Object.assign(rf, {
+        id: r?.id ?? 0,
+        title: r?.title ?? "",
+        category: r?.category || REG_CATEGORIES[0],
+        docNo: r?.docNo ?? "",
+        summary: r?.summary ?? "",
+        url: r?.url ?? "",
+        updatedDate: r?.updatedDate ?? "",
+      });
+    }
+  },
+  { immediate: true },
+);
+
+function close() {
+  if (saving.value) return;
+  ui.modal = null;
+}
+
+async function onSubmit() {
+  if (saving.value) return;
+  saving.value = true;
+  try {
+    if (kind.value === "projects") {
+      if (!pf.name.trim()) throw new Error("请填写项目名称");
+      const record: Project = {
+        id: pf.id,
+        seq: pf.seq.trim(),
+        name: pf.name.trim(),
+        reportNo: pf.reportNo.trim(),
+        businessMode: pf.businessMode.trim(),
+        auditType: pf.auditType,
+        status: pf.status,
+        audited: pf.audited,
+        manager: pf.manager.trim(),
+        accountant: pf.accountant.trim(),
+        chief: pf.chief.trim(),
+        planId: pf.planId ? Number(pf.planId) : null,
+        contractAmount: yuanToCents(pf.contractAmount),
+        settlementAmount: yuanToCents(pf.settlementAmount),
+        mgmtFeeRate: pf.mgmtFeeRate.trim(),
+        mgmtFeePayable: yuanToCents(pf.mgmtFeePayable),
+        salaryPayable: yuanToCents(pf.salaryPayable),
+        paidTotal: yuanToCents(pf.paidTotal),
+        bookProfit: yuanToCents(pf.bookProfit),
+        profitLoss: yuanToCents(pf.profitLoss),
+        riskDepositPayable: yuanToCents(pf.riskDepositPayable),
+        riskDepositPaid: yuanToCents(pf.riskDepositPaid),
+        handoverDate: normDate(pf.handoverDate),
+        reportDate: normDate(pf.reportDate),
+        submitDate: normDate(pf.submitDate),
+        decisionDate: normDate(pf.decisionDate),
+        remark: pf.remark.trim(),
+      };
+      await api.saveProject(record);
+    } else if (kind.value === "issues") {
+      if (!ifm.description.trim()) throw new Error("请填写问题描述");
+      const record: Issue = {
+        id: ifm.id,
+        description: ifm.description.trim(),
+        category: ifm.category,
+        unit: ifm.unit.trim(),
+        status: ifm.status,
+        foundDate: normDate(ifm.foundDate),
+        dueDate: normDate(ifm.dueDate),
+        closeDate: normDate(ifm.closeDate),
+        remark: ifm.remark.trim(),
+      };
+      await api.saveIssue(record);
+    } else if (kind.value === "plans") {
+      if (!plf.name.trim()) throw new Error("请填写计划名称");
+      const record: Plan = {
+        id: plf.id,
+        name: plf.name.trim(),
+        level: plf.level,
+        auditType: plf.auditType,
+        auditedUnit: plf.auditedUnit.trim(),
+        owner: plf.owner.trim(),
+        startDate: normDate(plf.startDate),
+        endDate: normDate(plf.endDate),
+        status: plf.status,
+        remark: plf.remark.trim(),
+      };
+      await api.savePlan(record);
+    } else {
+      if (!rf.title.trim()) throw new Error("请填写法规标题");
+      const record: Regulation = {
+        id: rf.id,
+        title: rf.title.trim(),
+        category: rf.category,
+        docNo: rf.docNo.trim(),
+        summary: rf.summary.trim(),
+        url: rf.url.trim(),
+        updatedDate: normDate(rf.updatedDate),
+      };
+      await api.saveRegulation(record);
+    }
+    ui.modal = null;
+    await reload();
+  } catch (e) {
+    await message(errText(e), { title: "保存失败", kind: "error" });
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <div class="modal-overlay" :class="{ open: !!ui.modal }" @click.self="close">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>{{ title }}</h3>
+        <button class="modal-close" type="button" @click="close">×</button>
+      </div>
+      <div class="modal-body">
+        <!-- 审计项目 -->
+        <form v-if="kind === 'projects'" class="form" @submit.prevent="onSubmit">
+          <div class="fg">基本信息</div>
+          <div class="form-row">
+            <label>序号<input v-model="pf.seq" placeholder="如：1" type="text" /></label>
+            <label><span class="req">项目名称</span><input v-model="pf.name" placeholder="如：XX公司2026年度经济责任审计" required type="text" /></label>
+          </div>
+          <div class="form-row">
+            <label>报告号<input v-model="pf.reportNo" placeholder="如：豫审报〔2026〕XX号" type="text" /></label>
+            <label>经营方式<input v-model="pf.businessMode" placeholder="如：自营 / 承包 / 租赁" type="text" /></label>
+          </div>
+          <div class="form-row">
+            <label>审计类型<select v-model="pf.auditType"><option v-for="o in AUDIT_TYPES" :key="o" :value="o">{{ o }}</option></select></label>
+            <label>进度状态<select v-model="pf.status"><option v-for="o in PROJECT_STATUS" :key="o" :value="o">{{ o }}</option></select></label>
+          </div>
+          <div class="form-row">
+            <label>是否经过审计<select v-model="pf.audited"><option v-for="o in YES_NO" :key="o" :value="o">{{ o }}</option></select></label>
+          </div>
+
+          <div class="fg">人员与关联</div>
+          <div class="form-row">
+            <label>项目经理<input v-model="pf.manager" placeholder="如：张伟" type="text" /></label>
+            <label>主管会计<input v-model="pf.accountant" type="text" /></label>
+          </div>
+          <div class="form-row">
+            <label>主审<input v-model="pf.chief" type="text" /></label>
+            <label>所属计划
+              <select v-model="pf.planId">
+                <option value="">不关联</option>
+                <option v-for="p in store.plans" :key="p.id" :value="String(p.id)">
+                  {{ p.name }}（{{ p.level }}）
+                </option>
+              </select>
+            </label>
+          </div>
+
+          <div class="fg">金额（元）</div>
+          <div class="form-row">
+            <label>合同金额<input v-model="pf.contractAmount" inputmode="decimal" placeholder="0.00" type="text" /></label>
+            <label>含税结算金额<input v-model="pf.settlementAmount" inputmode="decimal" placeholder="0.00" type="text" /></label>
+          </div>
+          <div class="form-row">
+            <label>管理费上缴比例<input v-model="pf.mgmtFeeRate" placeholder="如：10%" type="text" /></label>
+            <label>应上缴管理费<input v-model="pf.mgmtFeePayable" inputmode="decimal" placeholder="0.00" type="text" /></label>
+          </div>
+          <div class="form-row">
+            <label>应上缴人员工资<input v-model="pf.salaryPayable" inputmode="decimal" placeholder="0.00" type="text" /></label>
+            <label>实际上缴管理费与人员工资<input v-model="pf.paidTotal" inputmode="decimal" placeholder="0.00" type="text" /></label>
+          </div>
+          <div class="form-row">
+            <label>账面利润<input v-model="pf.bookProfit" inputmode="decimal" placeholder="0.00" type="text" /></label>
+            <label>盈亏<input v-model="pf.profitLoss" inputmode="decimal" placeholder="0.00" type="text" /></label>
+          </div>
+          <div class="form-row">
+            <label>应缴风险抵押金<input v-model="pf.riskDepositPayable" inputmode="decimal" placeholder="0.00" type="text" /></label>
+            <label>实缴风险抵押金<input v-model="pf.riskDepositPaid" inputmode="decimal" placeholder="0.00" type="text" /></label>
+          </div>
+
+          <div class="fg">日期</div>
+          <div class="form-row">
+            <label>资料交接日期<input v-model="pf.handoverDate" type="date" /></label>
+            <label>报告日期<input v-model="pf.reportDate" type="date" /></label>
+          </div>
+          <div class="form-row">
+            <label>上报日期<input v-model="pf.submitDate" type="date" /></label>
+            <label>审计决定日期<input v-model="pf.decisionDate" type="date" /></label>
+          </div>
+
+          <div class="fg">其他</div>
+          <label>备注<textarea v-model="pf.remark" rows="2"></textarea></label>
+          <div class="form-actions">
+            <button class="btn btn-ghost" type="button" @click="close">取消</button>
+            <button class="btn btn-primary" :disabled="saving" type="submit">{{ saving ? "保存中..." : "保存" }}</button>
+          </div>
+        </form>
+
+        <!-- 问题整改 -->
+        <form v-else-if="kind === 'issues'" class="form" @submit.prevent="onSubmit">
+          <label><span class="req">问题描述</span><textarea v-model="ifm.description" placeholder="如：XX项目招投标程序不规范" required rows="2"></textarea></label>
+          <div class="form-row">
+            <label>问题分类<select v-model="ifm.category"><option v-for="o in ISSUE_CATEGORIES" :key="o" :value="o">{{ o }}</option></select></label>
+            <label>责任单位<input v-model="ifm.unit" placeholder="如：项目公司 / 财务部" type="text" /></label>
+          </div>
+          <div class="form-row">
+            <label>销号状态<select v-model="ifm.status"><option v-for="o in ISSUE_STATUS" :key="o" :value="o">{{ o }}</option></select></label>
+            <label>发现日期<input v-model="ifm.foundDate" type="date" /></label>
+          </div>
+          <div class="form-row">
+            <label>整改期限<input v-model="ifm.dueDate" type="date" /></label>
+            <label>销号日期<input v-model="ifm.closeDate" type="date" /></label>
+          </div>
+          <label>备注<textarea v-model="ifm.remark" rows="2"></textarea></label>
+          <div class="form-actions">
+            <button class="btn btn-ghost" type="button" @click="close">取消</button>
+            <button class="btn btn-primary" :disabled="saving" type="submit">{{ saving ? "保存中..." : "保存" }}</button>
+          </div>
+        </form>
+
+        <!-- 法规制度 -->
+        <form v-else-if="kind === 'regulations'" class="form" @submit.prevent="onSubmit">
+          <label><span class="req">标题</span><input v-model="rf.title" placeholder="如：企业内部控制基本规范" required type="text" /></label>
+          <div class="form-row">
+            <label>分类<select v-model="rf.category"><option v-for="o in REG_CATEGORIES" :key="o" :value="o">{{ o }}</option></select></label>
+            <label>文号<input v-model="rf.docNo" placeholder="如：财会〔2008〕7号" type="text" /></label>
+          </div>
+          <label>要点摘要<textarea v-model="rf.summary" placeholder="记录核心条款、适用范围、易忽略点" rows="3"></textarea></label>
+          <label>原文链接<input v-model="rf.url" placeholder="https://..." type="url" /></label>
+          <label>更新时间<input v-model="rf.updatedDate" type="date" /></label>
+          <div class="form-actions">
+            <button class="btn btn-ghost" type="button" @click="close">取消</button>
+            <button class="btn btn-primary" :disabled="saving" type="submit">{{ saving ? "保存中..." : "保存" }}</button>
+          </div>
+        </form>
+
+        <!-- 审计计划 -->
+        <form v-else class="form" @submit.prevent="onSubmit">
+          <label><span class="req">计划名称</span><input v-model="plf.name" placeholder="如：2026年度集团重点子公司审计计划" required type="text" /></label>
+          <div class="form-row">
+            <label>计划级别<select v-model="plf.level"><option v-for="o in PLAN_LEVELS" :key="o" :value="o">{{ o }}</option></select></label>
+            <label>审计类型<select v-model="plf.auditType"><option v-for="o in AUDIT_TYPES" :key="o" :value="o">{{ o }}</option></select></label>
+          </div>
+          <div class="form-row">
+            <label>被审计单位<input v-model="plf.auditedUnit" placeholder="如：集团本部 / XX子公司" type="text" /></label>
+            <label>责任人<input v-model="plf.owner" placeholder="如：张伟" type="text" /></label>
+          </div>
+          <div class="form-row">
+            <label>计划开始<input v-model="plf.startDate" type="date" /></label>
+            <label>计划完成<input v-model="plf.endDate" type="date" /></label>
+          </div>
+          <label>计划状态<select v-model="plf.status"><option v-for="o in PLAN_STATUS" :key="o" :value="o">{{ o }}</option></select></label>
+          <label>备注<textarea v-model="plf.remark" rows="2"></textarea></label>
+          <div class="form-actions">
+            <button class="btn btn-ghost" type="button" @click="close">取消</button>
+            <button class="btn btn-primary" :disabled="saving" type="submit">{{ saving ? "保存中..." : "保存" }}</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</template>

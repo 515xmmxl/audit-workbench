@@ -1,0 +1,105 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Inject updater endpoint for current repository
+        shell: bash
+        run: |
+          node -e "const fs=require('fs');const p='src-tauri/tauri.conf.json';const j=JSON.parse(fs.readFileSync(p,'utf8'));j.plugins.updater.endpoints=['https://github.com/${{ github.repository }}/releases/latest/download/latest.json'];fs.writeFileSync(p,JSON.stringify(j,null,2));"
+
+      - name: Build and publish release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: "内审工作台 ${{ github.ref_name }}"
+          releaseBody: |
+            内审工作台 ${{ github.ref_name }}（Windows x64 自动构建）
+
+            - 下载 `内审工作台_*_x64-setup.exe` 安装即可（支持当前用户安装，无需管理员权限）
+            - 已安装用户可在应用顶栏点击「检查更新」自动升级
+            - 数据全部保存在本机，卸载/升级不会删除业务数据
+          releaseDraft: false
+          prerelease: false
+
+  # ============================================================
+  # 后续如需 macOS / Linux，只需在下方追加 job（前端与 Rust 代码无需改动）：
+  #
+  # release-macos:
+  #   runs-on: macos-latest
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - uses: actions/setup-node@v4
+  #       with: { node-version: 20, cache: npm }
+  #     - uses: dtolnay/rust-toolchain@stable
+  #       with: { targets: aarch64-apple-darwin,x86_64-apple-darwin }
+  #     - run: npm ci
+  #     - name: Inject updater endpoint
+  #       shell: bash
+  #       run: node -e "const fs=require('fs');const p='src-tauri/tauri.conf.json';const j=JSON.parse(fs.readFileSync(p,'utf8'));j.plugins.updater.endpoints=['https://github.com/${{ github.repository }}/releases/latest/download/latest.json'];fs.writeFileSync(p,JSON.stringify(j,null,2));"
+  #     - uses: tauri-apps/tauri-action@v0
+  #       env:
+  #         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  #         TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+  #         TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+  #       with:
+  #         tagName: ${{ github.ref_name }}
+  #         releaseName: "内审工作台 ${{ github.ref_name }}"
+  #         releaseDraft: false
+  #         args: --target universal-apple-darwin
+  #   注意：macOS 对外分发需要 Apple Developer 签名与公证（否则 Gatekeeper 会拦截），
+  #   且需要在 tauri.conf.json 的 bundle.targets 中加入 "app"、"dmg"。
+  #
+  # release-linux:
+  #   runs-on: ubuntu-22.04
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - uses: actions/setup-node@v4
+  #       with: { node-version: 20, cache: npm }
+  #     - uses: dtolnay/rust-toolchain@stable
+  #     - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+  #     - run: npm ci
+  #     - uses: tauri-apps/tauri-action@v0
+  #       env:
+  #         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  #         TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+  #         TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+  #       with:
+  #         tagName: ${{ github.ref_name }}
+  #         releaseName: "内审工作台 ${{ github.ref_name }}"
+  #         releaseDraft: false
+  #   注意：tauri.conf.json 的 bundle.targets 需加入 "appimage"、"deb"。
+  # ============================================================

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2e6da4"/>
+      <stop offset="1" stop-color="#16395b"/>
+    </linearGradient>
+  </defs>
+  <rect x="64" y="64" width="896" height="896" rx="200" fill="url(#bg)"/>
+  <!-- 文档 -->
+  <rect x="300" y="228" width="424" height="540" rx="48" fill="#ffffff"/>
+  <rect x="300" y="228" width="424" height="96" rx="48" fill="#dbe8f5"/>
+  <rect x="300" y="276" width="424" height="48" fill="#dbe8f5"/>
+  <!-- 文档条目 -->
+  <rect x="356" y="392" width="220" height="34" rx="17" fill="#9db7d4"/>
+  <rect x="356" y="466" width="312" height="34" rx="17" fill="#c7d7ea"/>
+  <rect x="356" y="540" width="280" height="34" rx="17" fill="#c7d7ea"/>
+  <rect x="356" y="614" width="150" height="34" rx="17" fill="#c7d7ea"/>
+  <!-- 对勾徽章 -->
+  <circle cx="700" cy="704" r="150" fill="#1e8e3e" stroke="#ffffff" stroke-width="32"/>
+  <path d="M622 706 L680 764 L782 652" fill="none" stroke="#ffffff" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -1,0 +1,19 @@
+node_modules
+dist
+dist-ssr
+*.local
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+.idea
+
+# Rust / Tauri
+src-tauri/target
+src-tauri/gen/schemas
+*.log
+
+# 本地签名私钥与临时文件（切勿提交）
+*.key
+*.pem
+.env
+.env.*

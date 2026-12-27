@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { issueStats, projectStats } from "../store";
+import TodayPanel from "./TodayPanel.vue";
 
 const CIRC = 2 * Math.PI * 50;
 
@@ -53,6 +54,8 @@ const catBars = computed(() => {
         <div class="lbl">逾期未销号</div>
       </div>
     </div>
+
+    <TodayPanel />
 
     <div class="grid-2">
       <div class="card">

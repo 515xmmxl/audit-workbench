@@ -1,12 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
-import { open, save, message } from "@tauri-apps/plugin-dialog";
-import { api } from "../api";
+import { computed, onMounted } from "vue";
 import { ui } from "../store";
-import { checkForUpdate, installUpdate, updater } from "../updater";
-import { errText, timestampForFile } from "../utils";
-
-const exporting = ref(false);
+import { checkForUpdate, requestInstall, updater } from "../updater";
 
 const updateLabel = computed(() => {
   switch (updater.status) {
@@ -27,47 +22,15 @@ const updateLabel = computed(() => {
 
 async function onCheckUpdate() {
   if (updater.status === "available") {
-    await installUpdate();
+    // 静默检查只提示状态，用户点击胶囊时再弹窗确认安装
+    await requestInstall();
     return;
   }
   await checkForUpdate(false);
 }
 
-async function onImportExcel() {
-  try {
-    const selected = await open({
-      multiple: false,
-      title: "选择要导入的 Excel 文件",
-      filters: [{ name: "Excel 工作簿", extensions: ["xlsx", "xls"] }],
-    });
-    if (!selected || Array.isArray(selected)) return;
-    ui.importPath = selected;
-    ui.importOpen = true;
-  } catch (e) {
-    await message(`选择文件失败：${errText(e)}`, { title: "导入 Excel", kind: "error" });
-  }
-}
-
-async function onExportExcel() {
-  if (exporting.value) return;
-  try {
-    const target = await save({
-      title: "导出为 Excel",
-      defaultPath: `内审工作台_${timestampForFile()}.xlsx`,
-      filters: [{ name: "Excel 工作簿", extensions: ["xlsx"] }],
-    });
-    if (!target) return;
-    exporting.value = true;
-    const res = await api.exportExcel(target);
-    await message(`${res.summary}\n\n保存位置：${res.path}`, {
-      title: "导出成功",
-      kind: "info",
-    });
-  } catch (e) {
-    await message(`导出失败：${errText(e)}`, { title: "导出 Excel", kind: "error" });
-  } finally {
-    exporting.value = false;
-  }
+function openData() {
+  ui.dataOpen = true;
 }
 
 onMounted(() => {
@@ -96,38 +59,29 @@ onMounted(() => {
       </div>
     </div>
     <div class="topbar-right">
-      <button
-        class="btn-link"
-        title="从 Excel 批量导入（审计项目 / 问题整改 / 审计计划 / 法规制度）"
-        @click="onImportExcel"
-      >
-        <svg fill="none" height="15" viewBox="0 0 24 24" width="15">
+      <button class="btn-link" title="数据管理：本机快照恢复、换机迁移" @click="openData">
+        <svg fill="none" height="16" viewBox="0 0 24 24" width="16">
+          <ellipse cx="12" cy="5" rx="8" ry="3" stroke="currentColor" stroke-width="1.8" />
           <path
-            d="M12 16V4m0 0l-4 4m4-4l4 4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"
+            d="M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"
             stroke="currentColor"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="2"
+            stroke-width="1.8"
           />
         </svg>
-        导入 Excel
+        数据
       </button>
-      <button
-        class="btn-link"
-        :disabled="exporting"
-        title="导出全部数据为 Excel 工作簿（四个工作表）"
-        @click="onExportExcel"
-      >
-        <svg fill="none" height="15" viewBox="0 0 24 24" width="15">
+      <button class="btn-link" title="设置（下拉选项配置）" @click="ui.settingsOpen = true">
+        <svg fill="none" height="16" viewBox="0 0 24 24" width="16">
+          <circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.8" />
           <path
-            d="M12 4v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"
+            d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"
             stroke="currentColor"
             stroke-linecap="round"
             stroke-linejoin="round"
-            stroke-width="2"
+            stroke-width="1.6"
           />
         </svg>
-        导出 Excel
+        设置
       </button>
       <button
         class="sync"

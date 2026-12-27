@@ -2,8 +2,9 @@
 import { computed, ref } from "vue";
 import { confirm, message } from "@tauri-apps/plugin-dialog";
 import { api } from "../api";
+import { exportExcel, pickImportExcel } from "../excelActions";
 import { PLAN_STATUS } from "../options";
-import { planStats, reload, store, ui } from "../store";
+import { optionValues, planStats, reload, store, ui } from "../store";
 import type { Plan } from "../types";
 import { errText, fmtDate, statusClass } from "../utils";
 
@@ -90,8 +91,14 @@ async function onDelete(r: Plan) {
       <input v-model="q" class="search" placeholder="搜索计划名称 / 被审计单位" type="search" />
       <select v-model="filter">
         <option value="">全部</option>
-        <option v-for="s in PLAN_STATUS" :key="s" :value="s">{{ s }}</option>
+        <option v-for="s in optionValues('planStatus', PLAN_STATUS)" :key="s" :value="s">{{ s }}</option>
       </select>
+      <button class="btn btn-ghost" title="导入审计计划（重复覆盖、新行追加）" @click="pickImportExcel('plans')">
+        导入 Excel
+      </button>
+      <button class="btn btn-ghost" title="导出当前审计计划（按审计类型分工作表）" @click="exportExcel('plans')">
+        导出 Excel
+      </button>
       <button class="btn btn-primary" @click="openAdd">
         <svg fill="none" height="16" viewBox="0 0 24 24" width="16">
           <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-linecap="round" stroke-width="2" />
@@ -132,10 +139,8 @@ async function onDelete(r: Plan) {
         <div class="rec-meta">
           <span><span class="k">类型</span> {{ r.auditType || "-" }}</span>
           <span><span class="k">被审计单位</span> {{ r.auditedUnit || "-" }}</span>
-        </div>
-        <div class="rec-meta">
           <span><span class="k">计划开始</span> {{ fmtDate(r.startDate) || "-" }}</span>
-          <span><span class="k">计划完成</span> {{ fmtDate(r.endDate) || "-" }}</span>
+          <span><span class="k">计划结束</span> {{ fmtDate(r.endDate) || "-" }}</span>
           <span><span class="k">责任人</span> {{ r.owner || "-" }}</span>
         </div>
         <div v-if="r.remark" class="rec-note">{{ r.remark }}</div>

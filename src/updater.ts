@@ -33,16 +33,8 @@ export async function checkForUpdate(silent = false): Promise<void> {
     updater.version = update.version;
     updater.notes = update.body ?? "";
     updater.status = "available";
-    const ok = await confirm(
-      `发现新版本 v${update.version}${update.body ? "\n\n更新说明：\n" + update.body : ""}\n\n是否现在下载并安装？安装完成后应用会自动重启。`,
-      {
-        title: "发现新版本",
-        kind: "info",
-        okLabel: "下载并安装",
-        cancelLabel: "稍后",
-      },
-    );
-    if (ok) await installUpdate();
+    // 启动时的静默检查只更新状态（顶栏胶囊提示新版本），不弹窗打断用户
+    if (!silent) await requestInstall();
   } catch (e) {
     updater.status = "error";
     updater.error = errText(e);
@@ -53,6 +45,22 @@ export async function checkForUpdate(silent = false): Promise<void> {
       );
     }
   }
+}
+
+/** 用户主动更新时弹窗确认，确认后下载安装 */
+export async function requestInstall(): Promise<void> {
+  const update = updater.update;
+  if (!update) return;
+  const ok = await confirm(
+    `发现新版本 v${update.version}${update.body ? "\n\n更新说明：\n" + update.body : ""}\n\n是否现在下载并安装？安装完成后应用会自动重启。`,
+    {
+      title: "发现新版本",
+      kind: "info",
+      okLabel: "下载并安装",
+      cancelLabel: "稍后",
+    },
+  );
+  if (ok) await installUpdate();
 }
 
 /** 下载并安装已发现的更新，完成后重启应用 */

@@ -1,6 +1,14 @@
 name: Release
 
 on:
+  # 手动触发：版本号可留空，自动取「最新已发布稳定版 +1」
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "可选：指定版本号（如 1.0.1）；留空自动累加"
+        required: false
+        type: string
+  # 也支持推送 tag 触发（以 tag 中的版本号为准）
   push:
     tags:
       - "v*"
@@ -12,94 +20,137 @@ jobs:
   release-windows:
     runs-on: windows-latest
     steps:
-      - name: Checkout
+      - name: 检出代码
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Setup Node.js
+      - name: 设置 Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
 
-      - name: Setup Rust
+      - name: 设置 Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Rust cache
+      - name: Rust 缓存
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: "./src-tauri -> target"
 
-      - name: Install frontend dependencies
+      - name: 安装前端依赖
         run: npm ci
 
-      - name: Inject updater endpoint for current repository
-        shell: bash
-        run: |
-          node -e "const fs=require('fs');const p='src-tauri/tauri.conf.json';const j=JSON.parse(fs.readFileSync(p,'utf8'));j.plugins.updater.endpoints=['https://github.com/${{ github.repository }}/releases/latest/download/latest.json'];fs.writeFileSync(p,JSON.stringify(j,null,2));"
-
-      - name: Build and publish release
-        uses: tauri-apps/tauri-action@v0
+      - name: 计算发布版本
+        id: version
+        shell: pwsh
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REQUESTED: ${{ inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          $version = ""
+          if ($env:EVENT_NAME -eq "push") {
+            $version = $env:REF_NAME.TrimStart("v")
+          } elseif ($env:REQUESTED) {
+            $version = $env:REQUESTED.TrimStart("v")
+          } else {
+            $releases = @()
+            try { $releases = @(gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" | ConvertFrom-Json) } catch { }
+            $versions = @($releases | Where-Object { -not $_.draft -and -not $_.prerelease -and $_.tag_name -match '^v\d+\.\d+\.\d+$' } | ForEach-Object { $_.tag_name.Substring(1) })
+            if ($versions.Count -gt 0) {
+              $max = $versions | Sort-Object { [version]$_ } | Select-Object -Last 1
+              $v = [version]$max
+              $version = "{0}.{1}.{2}" -f $v.Major, $v.Minor, ($v.Build + 1)
+            } else {
+              $version = (Get-Content "package.json" -Raw | ConvertFrom-Json).version
+            }
+          }
+          if ($version -notmatch '^\d+\.\d+\.\d+$') {
+            Write-Error "版本号格式不正确：$version（应为 X.Y.Z）"
+            exit 1
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "tag=v$version" >> $env:GITHUB_OUTPUT
+          Write-Host "本次发布版本：$version"
+
+      - name: 同步版本号到项目文件
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          node -e "const fs=require('fs');const v=process.env.VERSION;for(const p of ['package.json','src-tauri/tauri.conf.json']){let s=fs.readFileSync(p,'utf8');s=s.replace(/\"version\":\s*\"[^\"]+\"/,'\"version\": \"'+v+'\"');fs.writeFileSync(p,s);}let c=fs.readFileSync('src-tauri/Cargo.toml','utf8');c=c.replace(/^version = \"[^\"]+\"/m,'version = \"'+v+'\"');fs.writeFileSync('src-tauri/Cargo.toml',c);"
+
+      - name: 校验签名密钥
+        shell: pwsh
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if (-not $env:KEY) {
+            Write-Error "缺少 TAURI_SIGNING_PRIVATE_KEY Secret，无法生成自动更新包"
+            exit 1
+          }
+
+      - name: 注入更新端点
+        shell: pwsh
+        run: |
+          node -e "const fs=require('fs');const p='src-tauri/tauri.conf.json';const j=JSON.parse(fs.readFileSync(p,'utf8'));j.plugins.updater.endpoints=['https://github.com/'+process.env.GITHUB_REPOSITORY+'/releases/latest/download/latest.json'];fs.writeFileSync(p,JSON.stringify(j,null,2));"
+
+      - name: 构建安装包并签名
+        env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        with:
-          tagName: ${{ github.ref_name }}
-          releaseName: "内审工作台 ${{ github.ref_name }}"
-          releaseBody: |
-            内审工作台 ${{ github.ref_name }}（Windows x64 自动构建）
+        run: npm run tauri build
 
-            - 下载 `内审工作台_*_x64-setup.exe` 安装即可（支持当前用户安装，无需管理员权限）
-            - 已安装用户可在应用顶栏点击「检查更新」自动升级
-            - 数据全部保存在本机，卸载/升级不会删除业务数据
-          releaseDraft: false
-          prerelease: false
+      - name: 整理产物并生成 latest.json
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          $nsisDir = "src-tauri/target/release/bundle/nsis"
+          $exe = Get-ChildItem $nsisDir -Filter "*-setup.exe" | Select-Object -First 1
+          $sig = Get-ChildItem $nsisDir -Filter "*-setup.exe.sig" | Select-Object -First 1
+          if (-not $exe -or -not $sig) {
+            Write-Error "未找到安装包或签名文件，请检查 npm run tauri build 的输出"
+            exit 1
+          }
+          New-Item -ItemType Directory -Force -Path dist-release | Out-Null
+          # 统一为可读的英文资产名（中文产品名在 Tauri 打包时会被替换为下划线）
+          $asset = "AuditWorkbench_$($env:VERSION)_x64-setup.exe"
+          Copy-Item $exe.FullName "dist-release/$asset"
+          Copy-Item $sig.FullName "dist-release/$asset.sig"
+          $signature = (Get-Content $sig.FullName -Raw).Trim()
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$($env:TAG)/$asset"
+          $latest = [ordered]@{
+            version   = $env:VERSION
+            notes     = "内审工作台 v$($env:VERSION)"
+            pub_date  = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            platforms = @{
+              "windows-x86_64" = @{ signature = $signature; url = $url }
+            }
+          }
+          $latest | ConvertTo-Json -Depth 5 | Set-Content -Path "dist-release/latest.json" -Encoding utf8
+          Get-ChildItem dist-release | Select-Object Name, Length | Format-Table -AutoSize
+
+      - name: 创建并发布 Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          gh release view $env:TAG 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Error "Release $env:TAG 已存在。请使用更大的版本号，或先删除旧 Release"
+            exit 1
+          }
+          $assets = @(Get-ChildItem dist-release | ForEach-Object { $_.FullName })
+          gh release create $env:TAG @assets --title "内审工作台 v$($env:VERSION)" --latest --notes "内审工作台 v$($env:VERSION)（Windows x64）`n`n- 下载 AuditWorkbench_$($env:VERSION)_x64-setup.exe 安装（当前用户安装，无需管理员权限）`n- 已安装用户可在应用顶栏点击「检查更新」自动升级`n- 数据保存在本机，卸载/升级不会删除业务数据"
 
   # ============================================================
-  # 后续如需 macOS / Linux，只需在下方追加 job（前端与 Rust 代码无需改动）：
-  #
-  # release-macos:
-  #   runs-on: macos-latest
-  #   steps:
-  #     - uses: actions/checkout@v4
-  #     - uses: actions/setup-node@v4
-  #       with: { node-version: 20, cache: npm }
-  #     - uses: dtolnay/rust-toolchain@stable
-  #       with: { targets: aarch64-apple-darwin,x86_64-apple-darwin }
-  #     - run: npm ci
-  #     - name: Inject updater endpoint
-  #       shell: bash
-  #       run: node -e "const fs=require('fs');const p='src-tauri/tauri.conf.json';const j=JSON.parse(fs.readFileSync(p,'utf8'));j.plugins.updater.endpoints=['https://github.com/${{ github.repository }}/releases/latest/download/latest.json'];fs.writeFileSync(p,JSON.stringify(j,null,2));"
-  #     - uses: tauri-apps/tauri-action@v0
-  #       env:
-  #         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-  #         TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-  #         TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-  #       with:
-  #         tagName: ${{ github.ref_name }}
-  #         releaseName: "内审工作台 ${{ github.ref_name }}"
-  #         releaseDraft: false
-  #         args: --target universal-apple-darwin
-  #   注意：macOS 对外分发需要 Apple Developer 签名与公证（否则 Gatekeeper 会拦截），
-  #   且需要在 tauri.conf.json 的 bundle.targets 中加入 "app"、"dmg"。
-  #
-  # release-linux:
-  #   runs-on: ubuntu-22.04
-  #   steps:
-  #     - uses: actions/checkout@v4
-  #     - uses: actions/setup-node@v4
-  #       with: { node-version: 20, cache: npm }
-  #     - uses: dtolnay/rust-toolchain@stable
-  #     - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
-  #     - run: npm ci
-  #     - uses: tauri-apps/tauri-action@v0
-  #       env:
-  #         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-  #         TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-  #         TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-  #       with:
-  #         tagName: ${{ github.ref_name }}
-  #         releaseName: "内审工作台 ${{ github.ref_name }}"
-  #         releaseDraft: false
-  #   注意：tauri.conf.json 的 bundle.targets 需加入 "appimage"、"deb"。
+  # 后续如需 macOS / Linux，可参照上方步骤追加 job
+  # （需对应平台签名证书，并在 tauri.conf.json 的 bundle.targets 中加入相应目标）
   # ============================================================

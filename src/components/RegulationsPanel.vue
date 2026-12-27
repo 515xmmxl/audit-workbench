@@ -2,8 +2,9 @@
 import { computed, ref } from "vue";
 import { confirm, message } from "@tauri-apps/plugin-dialog";
 import { api } from "../api";
+import { exportExcel, pickImportExcel } from "../excelActions";
 import { REG_CATEGORIES } from "../options";
-import { reload, store, ui } from "../store";
+import { optionValues, reload, store, ui } from "../store";
 import type { Regulation } from "../types";
 import { errText, fmtDate } from "../utils";
 
@@ -69,8 +70,14 @@ async function onDelete(r: Regulation) {
       <input v-model="q" class="search" placeholder="搜索标题 / 文号 / 要点" type="search" />
       <select v-model="filter">
         <option value="">全部</option>
-        <option v-for="s in REG_CATEGORIES" :key="s" :value="s">{{ s }}</option>
+        <option v-for="s in optionValues('regCategory', REG_CATEGORIES)" :key="s" :value="s">{{ s }}</option>
       </select>
+      <button class="btn btn-ghost" title="导入法规制度（重复覆盖、新行追加）" @click="pickImportExcel('regulations')">
+        导入 Excel
+      </button>
+      <button class="btn btn-ghost" title="导出当前法规制度（按分类分工作表）" @click="exportExcel('regulations')">
+        导出 Excel
+      </button>
       <button class="btn btn-primary" @click="openAdd">
         <svg fill="none" height="16" viewBox="0 0 24 24" width="16">
           <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-linecap="round" stroke-width="2" />

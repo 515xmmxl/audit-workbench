@@ -7,3 +7,20 @@ export const ISSUE_STATUS = ["未整改", "整改中", "已销号"];
 export const REG_CATEGORIES = ["财务", "内控", "工程", "国资监管", "其他"];
 export const PLAN_LEVELS = ["集团级", "公司级"];
 export const PLAN_STATUS = ["计划中", "已立项", "进行中", "已完成", "已调整"];
+
+export interface OptionGroupDef {
+  key: string;
+  label: string;
+  defaults: string[];
+}
+
+/** 可在「设置」中编辑的下拉选项分组（与后端 options::GROUPS 保持一致） */
+export const OPTION_GROUPS: OptionGroupDef[] = [
+  { key: "auditType", label: "审计类型", defaults: AUDIT_TYPES },
+  { key: "projectStatus", label: "项目进度状态", defaults: PROJECT_STATUS },
+  { key: "issueCategory", label: "问题分类", defaults: ISSUE_CATEGORIES },
+  { key: "issueStatus", label: "销号状态", defaults: ISSUE_STATUS },
+  { key: "planLevel", label: "计划级别", defaults: PLAN_LEVELS },
+  { key: "planStatus", label: "计划状态", defaults: PLAN_STATUS },
+  { key: "regCategory", label: "法规分类", defaults: REG_CATEGORIES },
+];

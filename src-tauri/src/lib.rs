@@ -1,7 +1,11 @@
+mod backup;
 mod commands;
 mod db;
 mod excel;
+mod excel_import;
+mod excel_parse;
 mod models;
+mod options;
 
 use commands::AppState;
 use std::sync::Mutex;
@@ -22,9 +26,6 @@ pub fn run() {
             })?;
             std::fs::create_dir_all(&dir)?;
             let db_path = dir.join("audit.db");
-            let backup_dir = dir.join("backup");
-            // 启动前先备份上一次的数据库（保留最近 10 份）
-            let _ = db::backup_on_startup(&db_path, &backup_dir);
             let conn = db::open(&db_path)
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
             app.manage(AppState {
@@ -32,8 +33,29 @@ pub fn run() {
             });
             Ok(())
         })
+        // 关闭软件时自动备份一次（1 分钟内已有快照则跳过）
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { .. } = event {
+                let app = window.app_handle();
+                let Ok(dir) = app.path().app_data_dir() else {
+                    return;
+                };
+                let backup_dir = dir.join("backup");
+                if !backup::should_backup_on_exit(&backup_dir) {
+                    return;
+                }
+                let state = app.state::<AppState>();
+                let locked = state.db.lock();
+                if let Ok(conn) = locked {
+                    let _ = backup::backup_now(&conn, &backup_dir);
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             commands::get_all,
+            commands::get_options,
+            commands::save_options,
+            commands::reset_options,
             commands::save_project,
             commands::save_issue,
             commands::save_plan,
@@ -45,6 +67,12 @@ pub fn run() {
             commands::export_template,
             commands::import_preview,
             commands::import_apply,
+            commands::get_backup_status,
+            commands::restore_latest,
+            commands::backup_now,
+            commands::peek_migration,
+            commands::export_migration,
+            commands::import_migration,
             commands::open_url,
         ])
         .run(tauri::generate_context!())

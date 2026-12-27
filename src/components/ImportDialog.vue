@@ -2,30 +2,30 @@
 import { computed, ref, watch } from "vue";
 import { message, save } from "@tauri-apps/plugin-dialog";
 import { api } from "../api";
+import { KIND_LABELS } from "../excelActions";
 import { reload, ui } from "../store";
-import type { ImportPreview } from "../types";
+import type { ImportPreview, TableKey } from "../types";
 import { errText } from "../utils";
 
 const loading = ref(false);
 const applying = ref(false);
 const error = ref("");
 const preview = ref<ImportPreview | null>(null);
-const mode = ref<"skip" | "overwrite">("skip");
+
+const kindLabel = computed(() => (ui.importKind ? KIND_LABELS[ui.importKind] : ""));
 
 const canApply = computed(() => {
   const p = preview.value;
   if (!p || loading.value || applying.value) return false;
-  if (p.totalNew > 0) return true;
-  return mode.value === "overwrite" && p.totalExisting > 0;
+  return p.newCount + p.existingCount > 0;
 });
 
-async function loadPreview(path: string) {
+async function loadPreview(kind: TableKey, path: string) {
   loading.value = true;
   error.value = "";
   preview.value = null;
-  mode.value = "skip";
   try {
-    preview.value = await api.importPreview(path);
+    preview.value = await api.importPreview(kind, path);
   } catch (e) {
     error.value = errText(e);
   } finally {
@@ -34,10 +34,10 @@ async function loadPreview(path: string) {
 }
 
 watch(
-  () => [ui.importOpen, ui.importPath] as const,
-  ([open, path]) => {
-    if (open && path) {
-      void loadPreview(path);
+  () => [ui.importOpen, ui.importKind, ui.importPath] as const,
+  ([open, kind, path]) => {
+    if (open && kind && path) {
+      void loadPreview(kind, path);
     } else if (!open) {
       preview.value = null;
       error.value = "";
@@ -52,14 +52,16 @@ function close() {
 }
 
 async function onDownloadTemplate() {
+  const kind = ui.importKind;
+  if (!kind) return;
   try {
     const target = await save({
-      title: "保存导入模板",
-      defaultPath: "内审工作台_导入模板.xlsx",
+      title: `保存${KIND_LABELS[kind]}导入模板`,
+      defaultPath: `内审工作台_${KIND_LABELS[kind]}_导入模板.xlsx`,
       filters: [{ name: "Excel 工作簿", extensions: ["xlsx"] }],
     });
     if (!target) return;
-    await api.exportTemplate(target);
+    await api.exportTemplate(kind, target);
     await message(`导入模板已保存到：\n${target}`, { title: "下载模板", kind: "info" });
   } catch (e) {
     await message(`保存模板失败：${errText(e)}`, { title: "下载模板", kind: "error" });
@@ -67,10 +69,10 @@ async function onDownloadTemplate() {
 }
 
 async function onApply() {
-  if (!preview.value || applying.value) return;
+  if (!preview.value || applying.value || !ui.importKind) return;
   applying.value = true;
   try {
-    const res = await api.importApply(ui.importPath, mode.value);
+    const res = await api.importApply(ui.importKind, ui.importPath);
     ui.importOpen = false;
     await reload();
     await message(res.summary, { title: "导入完成", kind: "info" });
@@ -89,7 +91,7 @@ async function onApply() {
   <div class="modal-overlay" :class="{ open: ui.importOpen }" @click.self="close">
     <div class="modal-card wide">
       <div class="modal-head">
-        <h3>导入 Excel</h3>
+        <h3>导入 Excel · {{ kindLabel }}</h3>
         <button class="modal-close" type="button" @click="close">×</button>
       </div>
       <div class="modal-body">
@@ -107,53 +109,42 @@ async function onApply() {
           <table class="import-table">
             <thead>
               <tr>
-                <th>工作表</th>
+                <th>数据类型</th>
                 <th style="text-align: right">新增</th>
-                <th style="text-align: right">已存在/重复</th>
+                <th style="text-align: right">覆盖已有</th>
                 <th style="text-align: right">错误行</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="s in preview.sheets" :key="s.sheetName">
-                <td>{{ s.sheetName }}</td>
-                <td class="num">{{ s.newCount }}</td>
-                <td class="num">{{ s.existingCount }}</td>
-                <td class="num" :class="{ 'text-red': s.errorCount > 0 }">{{ s.errorCount }}</td>
+              <tr>
+                <td>{{ preview.label }}</td>
+                <td class="num">{{ preview.newCount }}</td>
+                <td class="num">{{ preview.existingCount }}</td>
+                <td class="num" :class="{ 'text-red': preview.errorCount > 0 }">
+                  {{ preview.errorCount }}
+                </td>
               </tr>
             </tbody>
           </table>
 
-          <template v-for="s in preview.sheets" :key="'detail-' + s.sheetName">
-            <div v-if="s.errors.length" class="import-errors">
-              <div style="font-weight: 600; margin-bottom: 4px">
-                「{{ s.sheetName }}」有 {{ s.errorCount }} 行未通过校验（这些行不会导入）：
-              </div>
-              <div v-for="e in s.errors" :key="e.row">第 {{ e.row }} 行：{{ e.message }}</div>
-              <div v-if="s.errorCount > s.errors.length">
-                …仅显示前 {{ s.errors.length }} 条，共 {{ s.errorCount }} 条
-              </div>
+          <div v-if="preview.errors.length" class="import-errors">
+            <div style="font-weight: 600; margin-bottom: 4px">
+              有 {{ preview.errorCount }} 行未通过校验（这些行不会导入）：
             </div>
-            <div v-for="(n, i) in s.notes" :key="i" class="import-notes">{{ n }}</div>
-          </template>
+            <div v-for="e in preview.errors" :key="e.row">第 {{ e.row }} 行：{{ e.message }}</div>
+            <div v-if="preview.errorCount > preview.errors.length">
+              …仅显示前 {{ preview.errors.length }} 条，共 {{ preview.errorCount }} 条
+            </div>
+          </div>
+          <div v-for="(n, i) in preview.notes" :key="i" class="import-notes">{{ n }}</div>
 
           <div class="import-options">
-            <label class="import-radio">
-              <input v-model="mode" type="radio" value="skip" />
-              <span>
-                跳过已存在/重复的记录（只新增）
-                <small>适合首次导入或补充新数据</small>
-              </span>
-            </label>
-            <label class="import-radio" :class="{ disabled: preview.totalExisting === 0 }">
-              <input v-model="mode" :disabled="preview.totalExisting === 0" type="radio" value="overwrite" />
-              <span>
-                覆盖更新已存在的记录
-                <small>按去重键匹配后，用表格内容覆盖原记录（空单元格也会覆盖）</small>
-              </span>
-            </label>
+            <div class="import-rule">
+              导入规则：按去重键匹配已有记录则整行覆盖（表格中留空的单元格也会覆盖原值），未匹配则新增。
+            </div>
             <div>
               <button class="import-link" type="button" @click="onDownloadTemplate">
-                没有现成表格？下载导入模板（含各字段可选值与填写说明）
+                没有现成表格？下载{{ kindLabel }}导入模板（含字段可选值与填写说明）
               </button>
             </div>
           </div>
@@ -162,7 +153,9 @@ async function onApply() {
             <button class="btn btn-ghost" type="button" :disabled="applying" @click="onDownloadTemplate">
               下载模板
             </button>
-            <button class="btn btn-ghost" type="button" :disabled="applying" @click="close">取消</button>
+            <button class="btn btn-ghost" type="button" :disabled="applying" @click="close">
+              取消
+            </button>
             <button class="btn btn-primary" type="button" :disabled="!canApply" @click="onApply">
               {{ applying ? "导入中..." : "确认导入" }}
             </button>

@@ -1,9 +1,12 @@
+use crate::backup;
 use crate::db;
 use crate::excel;
+use crate::excel_import;
 use crate::models::*;
 use rusqlite::Connection;
+use std::path::PathBuf;
 use std::sync::Mutex;
-use tauri::State;
+use tauri::{Manager, State};
 
 pub struct AppState {
     pub db: Mutex<Connection>,
@@ -14,6 +17,13 @@ fn lock_db<'a>(state: &'a State<'_, AppState>) -> Result<std::sync::MutexGuard<'
         .db
         .lock()
         .map_err(|_| "数据库连接异常，请重启应用".to_string())
+}
+
+fn backup_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_data_dir()
+        .map(|d| d.join("backup"))
+        .map_err(|e| format!("无法定位应用数据目录：{e}"))
 }
 
 #[tauri::command]
@@ -48,8 +58,8 @@ pub fn save_regulation(state: State<'_, AppState>, record: Regulation) -> Result
 
 #[tauri::command]
 pub fn delete_record(state: State<'_, AppState>, table: String, id: i64) -> Result<(), String> {
-    let conn = lock_db(&state)?;
-    db::delete_record(&conn, &table, id)
+    let mut conn = lock_db(&state)?;
+    db::delete_record(&mut conn, &table, id)
 }
 
 #[tauri::command]
@@ -72,39 +82,149 @@ pub struct ExportResult {
 }
 
 #[tauri::command]
-pub fn export_excel(state: State<'_, AppState>, path: String) -> Result<ExportResult, String> {
+pub fn export_excel(
+    state: State<'_, AppState>,
+    kind: String,
+    path: String,
+) -> Result<ExportResult, String> {
+    let k = excel::Kind::from_key(&kind)?;
     let conn = lock_db(&state)?;
     let data = db::load_all(&conn)?;
-    excel::export_workbook(&data, &path)?;
-    let summary = format!(
-        "已导出 {} 个项目、{} 个问题、{} 个计划、{} 条法规",
-        data.projects.len(),
-        data.issues.len(),
-        data.plans.len(),
-        data.regulations.len()
-    );
-    Ok(ExportResult { path, summary })
+    let options = crate::options::load_all(&conn)?;
+    let groups = options.get(k.group_key()).cloned().unwrap_or_default();
+    let summary = excel::export_workbook(k, &data, &path, &groups)?;
+    Ok(ExportResult {
+        path,
+        summary: format!(
+            "已导出 {} 条{}，共 {} 个工作表",
+            summary.count, summary.label, summary.sheets
+        ),
+    })
 }
 
 #[tauri::command]
-pub fn export_template(path: String) -> Result<(), String> {
-    excel::export_template(&path)
-}
-
-#[tauri::command]
-pub fn import_preview(state: State<'_, AppState>, path: String) -> Result<excel::ImportPreview, String> {
+pub fn export_template(
+    state: State<'_, AppState>,
+    kind: String,
+    path: String,
+) -> Result<(), String> {
+    let k = excel::Kind::from_key(&kind)?;
     let conn = lock_db(&state)?;
-    excel::preview(&conn, &path)
+    let options = crate::options::load_all(&conn)?;
+    excel::export_template(k, &options, &path)
+}
+
+#[tauri::command]
+pub fn import_preview(
+    state: State<'_, AppState>,
+    kind: String,
+    path: String,
+) -> Result<excel_import::ImportPreview, String> {
+    let k = excel::Kind::from_key(&kind)?;
+    let conn = lock_db(&state)?;
+    excel_import::preview(&conn, k, &path)
 }
 
 #[tauri::command]
 pub fn import_apply(
     state: State<'_, AppState>,
+    kind: String,
     path: String,
-    mode: String,
-) -> Result<excel::ImportResult, String> {
+) -> Result<excel_import::ImportResult, String> {
+    let k = excel::Kind::from_key(&kind)?;
     let mut conn = lock_db(&state)?;
-    excel::apply(&mut conn, &path, &mode)
+    excel_import::apply(&mut conn, k, &path)
+}
+
+/* ---------------- 下拉选项配置 ---------------- */
+
+#[tauri::command]
+pub fn get_options(
+    state: State<'_, AppState>,
+) -> Result<std::collections::HashMap<String, Vec<String>>, String> {
+    let conn = lock_db(&state)?;
+    crate::options::load_all(&conn)
+}
+
+#[tauri::command]
+pub fn save_options(
+    state: State<'_, AppState>,
+    group: String,
+    values: Vec<String>,
+) -> Result<Vec<String>, String> {
+    let mut conn = lock_db(&state)?;
+    crate::options::save_group(&mut conn, &group, &values)
+}
+
+#[tauri::command]
+pub fn reset_options(state: State<'_, AppState>, group: String) -> Result<Vec<String>, String> {
+    let mut conn = lock_db(&state)?;
+    crate::options::reset_group(&mut conn, &group)
+}
+
+/* ---------------- 备份 / 恢复 / 迁移 ---------------- */
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupStatus {
+    pub latest: Option<backup::BackupInfo>,
+}
+
+#[tauri::command]
+pub fn get_backup_status(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<BackupStatus, String> {
+    let dir = backup_dir(&app)?;
+    let conn = lock_db(&state)?;
+    Ok(BackupStatus {
+        latest: backup::latest_backup_info(&conn, &dir),
+    })
+}
+
+#[tauri::command]
+pub fn restore_latest(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<backup::BackupInfo, String> {
+    let dir = backup_dir(&app)?;
+    let mut conn = lock_db(&state)?;
+    backup::restore_latest(&mut conn, &dir)
+}
+
+#[tauri::command]
+pub fn backup_now(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<backup::BackupInfo, String> {
+    let dir = backup_dir(&app)?;
+    let conn = lock_db(&state)?;
+    backup::backup_now(&conn, &dir)
+}
+
+#[tauri::command]
+pub fn peek_migration(path: String) -> Result<backup::MigrationInfo, String> {
+    backup::peek_migration(&path)
+}
+
+#[tauri::command]
+pub fn export_migration(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<backup::MigrationInfo, String> {
+    let conn = lock_db(&state)?;
+    backup::export_migration(&conn, &path)
+}
+
+#[tauri::command]
+pub fn import_migration(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<backup::MigrationInfo, String> {
+    let dir = backup_dir(&app)?;
+    let mut conn = lock_db(&state)?;
+    backup::import_migration(&mut conn, &dir, &path)
 }
 
 /// 用系统默认浏览器打开法规原文链接（仅允许 http/https）
@@ -114,10 +234,17 @@ pub fn open_url(url: String) -> Result<(), String> {
     if !(u.starts_with("http://") || u.starts_with("https://")) {
         return Err("仅支持打开 http/https 链接".into());
     }
+    // 链接会作为命令行参数交给系统，引号或控制字符会破坏参数边界
+    if u.contains('"') || u.chars().any(|c| c.is_control()) {
+        return Err("链接包含非法字符，无法打开".into());
+    }
     #[cfg(target_os = "windows")]
     {
+        use std::os::windows::process::CommandExt;
+        // URL 必须整体带引号：cmd 会把未加引号的 & 当成命令分隔符，带查询参数的链接会被截断
         std::process::Command::new("cmd")
-            .args(["/C", "start", "", u])
+            .args(["/C", "start", ""])
+            .raw_arg(format!("\"{u}\""))
             .spawn()
             .map_err(|e| format!("打开链接失败：{e}"))?;
     }

@@ -12,7 +12,7 @@ import {
   REG_CATEGORIES,
   YES_NO,
 } from "../options";
-import { reload, store, ui } from "../store";
+import { reload, selectableValues, store, ui } from "../store";
 import type { Issue, Plan, Project, Regulation, TableKey } from "../types";
 import { centsToYuanInput, errText, normDate, yuanToCents } from "../utils";
 
@@ -288,8 +288,8 @@ async function onSubmit() {
             <label>经营方式<input v-model="pf.businessMode" placeholder="如：自营 / 承包 / 租赁" type="text" /></label>
           </div>
           <div class="form-row">
-            <label>审计类型<select v-model="pf.auditType"><option v-for="o in AUDIT_TYPES" :key="o" :value="o">{{ o }}</option></select></label>
-            <label>进度状态<select v-model="pf.status"><option v-for="o in PROJECT_STATUS" :key="o" :value="o">{{ o }}</option></select></label>
+            <label>审计类型<select v-model="pf.auditType"><option v-for="o in selectableValues('auditType', AUDIT_TYPES, pf.auditType)" :key="o" :value="o">{{ o }}</option></select></label>
+            <label>进度状态<select v-model="pf.status"><option v-for="o in selectableValues('projectStatus', PROJECT_STATUS, pf.status)" :key="o" :value="o">{{ o }}</option></select></label>
           </div>
           <div class="form-row">
             <label>是否经过审计<select v-model="pf.audited"><option v-for="o in YES_NO" :key="o" :value="o">{{ o }}</option></select></label>
@@ -356,11 +356,11 @@ async function onSubmit() {
         <form v-else-if="kind === 'issues'" class="form" @submit.prevent="onSubmit">
           <label><span class="req">问题描述</span><textarea v-model="ifm.description" placeholder="如：XX项目招投标程序不规范" required rows="2"></textarea></label>
           <div class="form-row">
-            <label>问题分类<select v-model="ifm.category"><option v-for="o in ISSUE_CATEGORIES" :key="o" :value="o">{{ o }}</option></select></label>
+            <label>问题分类<select v-model="ifm.category"><option v-for="o in selectableValues('issueCategory', ISSUE_CATEGORIES, ifm.category)" :key="o" :value="o">{{ o }}</option></select></label>
             <label>责任单位<input v-model="ifm.unit" placeholder="如：项目公司 / 财务部" type="text" /></label>
           </div>
           <div class="form-row">
-            <label>销号状态<select v-model="ifm.status"><option v-for="o in ISSUE_STATUS" :key="o" :value="o">{{ o }}</option></select></label>
+            <label>销号状态<select v-model="ifm.status"><option v-for="o in selectableValues('issueStatus', ISSUE_STATUS, ifm.status)" :key="o" :value="o">{{ o }}</option></select></label>
             <label>发现日期<input v-model="ifm.foundDate" type="date" /></label>
           </div>
           <div class="form-row">
@@ -378,7 +378,7 @@ async function onSubmit() {
         <form v-else-if="kind === 'regulations'" class="form" @submit.prevent="onSubmit">
           <label><span class="req">标题</span><input v-model="rf.title" placeholder="如：企业内部控制基本规范" required type="text" /></label>
           <div class="form-row">
-            <label>分类<select v-model="rf.category"><option v-for="o in REG_CATEGORIES" :key="o" :value="o">{{ o }}</option></select></label>
+            <label>分类<select v-model="rf.category"><option v-for="o in selectableValues('regCategory', REG_CATEGORIES, rf.category)" :key="o" :value="o">{{ o }}</option></select></label>
             <label>文号<input v-model="rf.docNo" placeholder="如：财会〔2008〕7号" type="text" /></label>
           </div>
           <label>要点摘要<textarea v-model="rf.summary" placeholder="记录核心条款、适用范围、易忽略点" rows="3"></textarea></label>
@@ -394,8 +394,8 @@ async function onSubmit() {
         <form v-else class="form" @submit.prevent="onSubmit">
           <label><span class="req">计划名称</span><input v-model="plf.name" placeholder="如：2026年度集团重点子公司审计计划" required type="text" /></label>
           <div class="form-row">
-            <label>计划级别<select v-model="plf.level"><option v-for="o in PLAN_LEVELS" :key="o" :value="o">{{ o }}</option></select></label>
-            <label>审计类型<select v-model="plf.auditType"><option v-for="o in AUDIT_TYPES" :key="o" :value="o">{{ o }}</option></select></label>
+            <label>计划级别<select v-model="plf.level"><option v-for="o in selectableValues('planLevel', PLAN_LEVELS, plf.level)" :key="o" :value="o">{{ o }}</option></select></label>
+            <label>审计类型<select v-model="plf.auditType"><option v-for="o in selectableValues('auditType', AUDIT_TYPES, plf.auditType)" :key="o" :value="o">{{ o }}</option></select></label>
           </div>
           <div class="form-row">
             <label>被审计单位<input v-model="plf.auditedUnit" placeholder="如：集团本部 / XX子公司" type="text" /></label>
@@ -405,7 +405,7 @@ async function onSubmit() {
             <label>计划开始<input v-model="plf.startDate" type="date" /></label>
             <label>计划完成<input v-model="plf.endDate" type="date" /></label>
           </div>
-          <label>计划状态<select v-model="plf.status"><option v-for="o in PLAN_STATUS" :key="o" :value="o">{{ o }}</option></select></label>
+          <label>计划状态<select v-model="plf.status"><option v-for="o in selectableValues('planStatus', PLAN_STATUS, plf.status)" :key="o" :value="o">{{ o }}</option></select></label>
           <label>备注<textarea v-model="plf.remark" rows="2"></textarea></label>
           <div class="form-actions">
             <button class="btn btn-ghost" type="button" @click="close">取消</button>

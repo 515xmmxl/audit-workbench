@@ -10,6 +10,8 @@ export const store = reactive({
   issues: [] as Issue[],
   plans: [] as Plan[],
   regulations: [] as Regulation[],
+  /** 可配置的下拉选项（key 与后端 option_items 分组一致） */
+  options: {} as Record<string, string[]>,
   activeTab: "overview",
 });
 
@@ -18,11 +20,17 @@ export type AnyRecord = Project | Issue | Plan | Regulation;
 export const ui = reactive<{
   modal: { kind: TableKey; record: AnyRecord | null } | null;
   importOpen: boolean;
+  importKind: TableKey | "";
   importPath: string;
+  dataOpen: boolean;
+  settingsOpen: boolean;
 }>({
   modal: null,
   importOpen: false,
+  importKind: "",
   importPath: "",
+  dataOpen: false,
+  settingsOpen: false,
 });
 
 export async function reload(): Promise<void> {
@@ -31,7 +39,31 @@ export async function reload(): Promise<void> {
   store.issues = data.issues;
   store.plans = data.plans;
   store.regulations = data.regulations;
+  try {
+    store.options = await api.getOptions();
+  } catch {
+    // 选项加载失败时沿用内置默认值，不影响数据浏览
+  }
   store.loaded = true;
+}
+
+/** 下拉选项：优先使用设置中的配置，缺失时回退内置默认值 */
+export function optionValues(group: string, fallback: readonly string[]): string[] {
+  const list = store.options[group];
+  return list && list.length ? list : [...fallback];
+}
+
+/** 编辑记录时，若当前值已不在配置中（选项被删除），追加为可选项避免丢失 */
+export function selectableValues(
+  group: string,
+  fallback: readonly string[],
+  current: string,
+): string[] {
+  const list = optionValues(group, fallback);
+  if (current && !list.includes(current)) {
+    return [...list, current];
+  }
+  return list;
 }
 
 export function planNameOf(id: number | null | undefined): string {

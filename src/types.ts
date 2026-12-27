@@ -77,8 +77,9 @@ export interface RowError {
   message: string;
 }
 
-export interface SheetPreview {
-  sheetName: string;
+export interface ImportPreview {
+  fileName: string;
+  label: string;
   newCount: number;
   existingCount: number;
   errorCount: number;
@@ -86,23 +87,36 @@ export interface SheetPreview {
   notes: string[];
 }
 
-export interface ImportPreview {
-  fileName: string;
-  sheets: SheetPreview[];
-  totalNew: number;
-  totalExisting: number;
-  totalErrors: number;
-}
-
 export interface ImportResult {
   summary: string;
   inserted: number;
   updated: number;
-  skipped: number;
   failed: number;
 }
 
 export interface ExportResult {
   path: string;
   summary: string;
+}
+
+export interface BackupInfo {
+  path: string;
+  createdAt: string;
+  sizeBytes: number;
+}
+
+export interface BackupStatus {
+  latest: BackupInfo | null;
+}
+
+/** 迁移包信息（导出/导入前预览共用） */
+export interface MigrationInfo {
+  path: string;
+  createdAt: string;
+  sizeBytes: number;
+  projects: number;
+  issues: number;
+  plans: number;
+  regulations: number;
+  schemaVersion: number;
 }

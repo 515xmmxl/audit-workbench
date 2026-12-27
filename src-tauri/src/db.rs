@@ -1,7 +1,7 @@
 use crate::models::*;
 use rusqlite::{params, Connection};
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 const SCHEMA_V1: &str = r#"
 CREATE TABLE IF NOT EXISTS projects (
@@ -82,6 +82,14 @@ fn e2s<E: std::fmt::Display>(e: E) -> String {
     e.to_string()
 }
 
+/// v2：应用设置（键值对，如自动备份间隔）
+const SCHEMA_V2: &str = r#"
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL DEFAULT ''
+);
+"#;
+
 /// 口径：问题去重键 = 问题描述 + 责任单位
 pub fn issue_key(description: &str, unit: &str) -> String {
     format!("{}||{}", description.trim(), unit.trim())
@@ -105,35 +113,18 @@ fn migrate(conn: &Connection) -> Result<(), String> {
         conn.execute_batch("PRAGMA user_version = 1;")
             .map_err(|e| format!("写入数据库版本失败：{e}"))?;
     }
+    if version < 2 {
+        conn.execute_batch(SCHEMA_V2)
+            .map_err(|e| format!("创建设置表失败：{e}"))?;
+        conn.execute_batch("PRAGMA user_version = 2;")
+            .map_err(|e| format!("写入数据库版本失败：{e}"))?;
+    }
+    if version < 3 {
+        crate::options::ensure_schema(conn)?;
+        conn.execute_batch("PRAGMA user_version = 3;")
+            .map_err(|e| format!("写入数据库版本失败：{e}"))?;
+    }
     Ok(())
-}
-
-/// 启动时备份数据库文件到 backup 目录，仅保留最近 10 份
-pub fn backup_on_startup(db_path: &Path, backup_dir: &Path) -> Result<Option<PathBuf>, String> {
-    if !db_path.exists() {
-        return Ok(None);
-    }
-    std::fs::create_dir_all(backup_dir).map_err(e2s)?;
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let target = backup_dir.join(format!("audit-{secs}.db"));
-    std::fs::copy(db_path, &target).map_err(e2s)?;
-    if let Ok(rd) = std::fs::read_dir(backup_dir) {
-        let mut files: Vec<PathBuf> = rd
-            .filter_map(|e| e.ok())
-            .map(|e| e.path())
-            .filter(|p| p.extension().map(|x| x == "db").unwrap_or(false))
-            .collect();
-        files.sort();
-        if files.len() > 10 {
-            for f in &files[..files.len() - 10] {
-                let _ = std::fs::remove_file(f);
-            }
-        }
-    }
-    Ok(Some(target))
 }
 
 /* ---------------- 查询 ---------------- */
@@ -489,11 +480,15 @@ pub fn update_regulation(conn: &Connection, r: &Regulation) -> Result<(), String
 
 /* ---------------- 带事务的保存 ---------------- */
 
+/// 计划状态自动同步：仅当计划下关联项目全部「已完成」时，才把计划置为已完成
 fn mark_plans_completed_impl(conn: &Connection) -> Result<(), String> {
     conn.execute(
         "UPDATE plans SET status='已完成', updated_at=datetime('now','localtime')
          WHERE status <> '已完成' AND id IN (
-            SELECT plan_id FROM projects WHERE status='已完成' AND plan_id IS NOT NULL
+            SELECT plan_id FROM projects
+            WHERE plan_id IS NOT NULL
+            GROUP BY plan_id
+            HAVING SUM(CASE WHEN status <> '已完成' THEN 1 ELSE 0 END) = 0
          )",
         [],
     )
@@ -556,7 +551,7 @@ pub fn save_regulation(conn: &mut Connection, r: &Regulation) -> Result<i64, Str
 
 /* ---------------- 删除 / 一键办结 ---------------- */
 
-pub fn delete_record(conn: &Connection, table: &str, id: i64) -> Result<(), String> {
+pub fn delete_record(conn: &mut Connection, table: &str, id: i64) -> Result<(), String> {
     let sql = match table {
         "projects" => "DELETE FROM projects WHERE id = ?1",
         "issues" => "DELETE FROM issues WHERE id = ?1",
@@ -564,8 +559,15 @@ pub fn delete_record(conn: &Connection, table: &str, id: i64) -> Result<(), Stri
         "regulations" => "DELETE FROM regulations WHERE id = ?1",
         _ => return Err(format!("未知的数据类型：{table}")),
     };
-    conn.execute(sql, params![id])
+    let tx = conn.transaction().map_err(e2s)?;
+    // 删除计划时同时解除项目关联，避免项目残留指向已删除计划的 plan_id
+    if table == "plans" {
+        tx.execute("UPDATE projects SET plan_id = NULL WHERE plan_id = ?1", params![id])
+            .map_err(|e| format!("解除项目关联失败：{e}"))?;
+    }
+    tx.execute(sql, params![id])
         .map_err(|e| format!("删除失败：{e}"))?;
+    tx.commit().map_err(e2s)?;
     Ok(())
 }
 

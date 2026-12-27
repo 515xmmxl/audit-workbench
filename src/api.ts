@@ -1,10 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   AllData,
+  BackupInfo,
+  BackupStatus,
   ExportResult,
   ImportPreview,
   ImportResult,
   Issue,
+  MigrationInfo,
   Plan,
   Project,
   Regulation,
@@ -23,11 +26,27 @@ export const api = {
   closeIssue: (id: number) => invoke<void>("close_issue", { id }),
   closeProject: (id: number) => invoke<void>("close_project", { id }),
 
-  exportExcel: (path: string) => invoke<ExportResult>("export_excel", { path }),
-  exportTemplate: (path: string) => invoke<void>("export_template", { path }),
-  importPreview: (path: string) => invoke<ImportPreview>("import_preview", { path }),
-  importApply: (path: string, mode: "skip" | "overwrite") =>
-    invoke<ImportResult>("import_apply", { path, mode }),
+  exportExcel: (kind: TableKey, path: string) =>
+    invoke<ExportResult>("export_excel", { kind, path }),
+  exportTemplate: (kind: TableKey, path: string) =>
+    invoke<void>("export_template", { kind, path }),
+  importPreview: (kind: TableKey, path: string) =>
+    invoke<ImportPreview>("import_preview", { kind, path }),
+  importApply: (kind: TableKey, path: string) =>
+    invoke<ImportResult>("import_apply", { kind, path }),
+
+  getOptions: () => invoke<Record<string, string[]>>("get_options"),
+  saveOptions: (group: string, values: string[]) =>
+    invoke<string[]>("save_options", { group, values }),
+  resetOptions: (group: string) => invoke<string[]>("reset_options", { group }),
+
+  getBackupStatus: () => invoke<BackupStatus>("get_backup_status"),
+  restoreLatest: () => invoke<BackupInfo>("restore_latest"),
+  backupNow: () => invoke<BackupInfo>("backup_now"),
+
+  peekMigration: (path: string) => invoke<MigrationInfo>("peek_migration", { path }),
+  exportMigration: (path: string) => invoke<MigrationInfo>("export_migration", { path }),
+  importMigration: (path: string) => invoke<MigrationInfo>("import_migration", { path }),
 
   openUrl: (url: string) => invoke<void>("open_url", { url }),
 };

@@ -2,8 +2,9 @@
 import { computed, ref } from "vue";
 import { confirm, message } from "@tauri-apps/plugin-dialog";
 import { api } from "../api";
+import { exportExcel, pickImportExcel } from "../excelActions";
 import { PROJECT_STATUS } from "../options";
-import { planNameOf, projectStats, reload, store, ui } from "../store";
+import { optionValues, planNameOf, projectStats, reload, store, ui } from "../store";
 import type { Project } from "../types";
 import { daysDiff, errText, fmtDate, fmtMoney, statusClass } from "../utils";
 
@@ -85,8 +86,14 @@ async function onDelete(r: Project) {
       <input v-model="q" class="search" placeholder="搜索项目名称 / 报告号" type="search" />
       <select v-model="filter">
         <option value="">全部</option>
-        <option v-for="s in PROJECT_STATUS" :key="s" :value="s">{{ s }}</option>
+        <option v-for="s in optionValues('projectStatus', PROJECT_STATUS)" :key="s" :value="s">{{ s }}</option>
       </select>
+      <button class="btn btn-ghost" title="导入审计项目（重复覆盖、新行追加）" @click="pickImportExcel('projects')">
+        导入 Excel
+      </button>
+      <button class="btn btn-ghost" title="导出当前审计项目（按审计类型分工作表）" @click="exportExcel('projects')">
+        导出 Excel
+      </button>
       <button class="btn btn-primary" @click="openAdd">
         <svg fill="none" height="16" viewBox="0 0 24 24" width="16">
           <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-linecap="round" stroke-width="2" />

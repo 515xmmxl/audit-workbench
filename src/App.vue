@@ -2,7 +2,6 @@
 import { onMounted } from "vue";
 import { message } from "@tauri-apps/plugin-dialog";
 import TopBar from "./components/TopBar.vue";
-import TodayPanel from "./components/TodayPanel.vue";
 import OverviewPanel from "./components/OverviewPanel.vue";
 import ProjectsPanel from "./components/ProjectsPanel.vue";
 import IssuesPanel from "./components/IssuesPanel.vue";
@@ -10,6 +9,8 @@ import PlansPanel from "./components/PlansPanel.vue";
 import RegulationsPanel from "./components/RegulationsPanel.vue";
 import RecordModal from "./components/RecordModal.vue";
 import ImportDialog from "./components/ImportDialog.vue";
+import DataDialog from "./components/DataDialog.vue";
+import OptionsDialog from "./components/OptionsDialog.vue";
 import { reload, store } from "./store";
 import { errText } from "./utils";
 
@@ -85,7 +86,6 @@ onMounted(async () => {
         </nav>
       </aside>
       <main class="content">
-        <TodayPanel />
         <OverviewPanel v-show="store.activeTab === 'overview'" />
         <PlansPanel v-show="store.activeTab === 'plans'" />
         <ProjectsPanel v-show="store.activeTab === 'projects'" />
@@ -96,4 +96,6 @@ onMounted(async () => {
   </div>
   <RecordModal />
   <ImportDialog />
+  <DataDialog />
+  <OptionsDialog />
 </template>

@@ -476,7 +476,6 @@ fn enum_lines(kind: Kind, options: &HashMap<String, Vec<String>>) -> Vec<String>
             format!("   · 销号状态：{}", option_text(options, "issueStatus")),
         ],
         Kind::Plans => vec![
-            format!("   · 计划级别：{}", option_text(options, "planLevel")),
             format!("   · 审计类型：{}", option_text(options, "auditType")),
             format!("   · 计划状态：{}", option_text(options, "planStatus")),
         ],
@@ -511,7 +510,7 @@ fn template_lines(kind: Kind, options: &HashMap<String, Vec<String>>) -> Vec<Str
         );
     } else if kind == Kind::Plans {
         lines.push(
-            "9. 「所属公司级计划」仅集团级计划填写，填写公司级计划名称，需与系统内已有计划一致才能自动关联，未匹配则留空。"
+            "9. 审计计划导入一律按「公司级」处理，文档中的「计划级别」「所属公司级计划」列会被忽略。"
                 .to_string(),
         );
     }

@@ -308,17 +308,13 @@ fn parse_plans(
         let excel_row = (idx + 1) as u32;
         let mut msgs: Vec<String> = Vec::new();
         let mut d = Plan::default();
-        let parent_name = cell_of(&map, row, "所属公司级计划");
+        // 审计计划导入一律归为公司级，忽略文档中的「计划级别」与「所属公司级计划」列
+        let parent_name = String::new();
         d.name = cell_of(&map, row, "计划名称");
         if d.name.is_empty() {
             msgs.push("计划名称不能为空".into());
         }
-        d.level = check_enum(
-            &cell_of(&map, row, "计划级别"),
-            &opts.plan_level,
-            "计划级别",
-            &mut msgs,
-        );
+        d.level = "公司级".to_string();
         d.audit_type = check_enum(
             &cell_of(&map, row, "审计类型"),
             &opts.audit_type,

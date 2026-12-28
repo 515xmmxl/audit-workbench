@@ -9,6 +9,7 @@ import type { Plan } from "../types";
 import { errText, fmtDate, statusClass } from "../utils";
 
 const level = ref<"集团级" | "公司级">("集团级");
+const syncing = ref<number | null>(null);
 const q = ref("");
 const typeFilter = ref("");
 const filter = ref("");
@@ -63,14 +64,39 @@ async function onDelete(r: Plan) {
   }
 }
 
-/** 同步为另一级别计划：集团级→公司级（不关联），公司级→集团级并关联原公司级计划 */
+/** 去掉计划名称末尾已有的「（集团级）/（公司级）」后缀，避免反复同步时名称不断叠加 */
+function basePlanName(name: string): string {
+  const base = name.replace(/(?:（(?:集团级|公司级)）)+$/, "").trim();
+  return base || name.trim();
+}
+
+/** 同步为另一级别计划：集团级→公司级（不关联），公司级→集团级并关联原公司级计划；已存在同名目标计划时不重复创建 */
 async function syncPlan(r: Plan) {
+  if (syncing.value !== null) return;
   const toCompany = (r.level || "集团级") === "集团级";
+  const targetLevel = toCompany ? "公司级" : "集团级";
+  const baseName = basePlanName(r.name);
+  const targetName = `${baseName}（${targetLevel}）`;
+  const exists = store.plans.some(
+    (p) =>
+      p.id !== r.id &&
+      (p.level || "") === targetLevel &&
+      (p.year || "") === (r.year || "") &&
+      basePlanName(p.name) === baseName,
+  );
+  if (exists) {
+    await message(`已存在同名${targetLevel}计划「${targetName}」，无需重复同步。`, {
+      title: "同步计划",
+      kind: "info",
+    });
+    return;
+  }
+  syncing.value = r.id;
   const next: Plan = {
     id: 0,
     year: r.year,
-    name: r.name + (toCompany ? "（公司级）" : "（集团级）"),
-    level: toCompany ? "公司级" : "集团级",
+    name: targetName,
+    level: targetLevel,
     parentId: toCompany ? null : r.id,
     auditType: r.auditType,
     auditedUnit: r.auditedUnit,
@@ -83,12 +109,14 @@ async function syncPlan(r: Plan) {
   try {
     await api.savePlan(next);
     await reload();
-    await message(`已同步为${toCompany ? "公司级" : "集团级"}计划：${next.name}`, {
+    await message(`已同步为${targetLevel}计划：${next.name}`, {
       title: "同步计划",
-      kind: "info",
+      kind: "success",
     });
   } catch (e) {
     await message(`同步失败：${errText(e)}`, { title: "同步计划", kind: "error" });
+  } finally {
+    syncing.value = null;
   }
 }
 </script>
@@ -182,7 +210,7 @@ async function syncPlan(r: Plan) {
         <div v-if="r.remark" class="rec-note">{{ r.remark }}</div>
         <div class="rec-actions">
           <button class="btn btn-ghost btn-sm" @click="openEdit(r)">编辑</button>
-          <button class="btn btn-ghost btn-sm" @click="syncPlan(r)">
+          <button class="btn btn-ghost btn-sm" :disabled="syncing === r.id" @click="syncPlan(r)">
             {{ (r.level || "集团级") === "集团级" ? "同步为公司级" : "同步为集团级" }}
           </button>
           <button class="btn btn-danger-ghost btn-sm" @click="onDelete(r)">删除</button>

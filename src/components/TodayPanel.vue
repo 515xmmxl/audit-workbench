@@ -54,7 +54,10 @@ async function onCloseProject(id: number) {
         :class="{ 'today-overdue': it.tag === 'overdue' }"
       >
         <div class="today-main">
-          <span class="today-type">{{ it.type === "issue" ? "整改问题" : "审计项目" }}</span>
+          <span
+            class="today-type"
+            :class="it.type === 'issue' ? 'today-type-issue' : 'today-type-project'"
+          >{{ it.type === "issue" ? "整改问题" : "审计项目" }}</span>
           <span class="today-title">{{ it.title }}</span>
           <span class="today-sub">{{ it.sub }}</span>
         </div>

@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted } from "vue";
-import { ui } from "../store";
+import { computed, onMounted, ref } from "vue";
+import { message } from "../appDialog";
+import { reload, ui } from "../store";
+import { errText } from "../utils";
 import { checkForUpdate, requestInstall, updater } from "../updater";
 
 const updateLabel = computed(() => {
@@ -27,6 +29,28 @@ async function onCheckUpdate() {
     return;
   }
   await checkForUpdate(false);
+}
+
+const refreshing = ref(false);
+const refreshed = ref(false);
+let refreshTimer = 0;
+
+async function onRefresh() {
+  if (refreshing.value) return;
+  refreshing.value = true;
+  refreshed.value = false;
+  window.clearTimeout(refreshTimer);
+  try {
+    await reload();
+    refreshed.value = true;
+    refreshTimer = window.setTimeout(() => {
+      refreshed.value = false;
+    }, 1500);
+  } catch (e) {
+    await message(`刷新失败：${errText(e)}`, { title: "刷新数据", kind: "error" });
+  } finally {
+    refreshing.value = false;
+  }
 }
 
 function openData() {
@@ -59,6 +83,29 @@ onMounted(() => {
       </div>
     </div>
     <div class="topbar-right">
+      <button
+        class="btn-link"
+        :disabled="refreshing"
+        :title="'从本地数据库重新读取全部数据（外部修改数据库后可用）'"
+        @click="onRefresh"
+      >
+        <svg
+          :class="{ spinning: refreshing }"
+          fill="none"
+          height="16"
+          viewBox="0 0 24 24"
+          width="16"
+        >
+          <path
+            d="M20 11a8 8 0 1 0-2.34 5.66M20 5v6h-6"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="1.8"
+          />
+        </svg>
+        {{ refreshing ? "刷新中…" : refreshed ? "已刷新" : "刷新" }}
+      </button>
       <button class="btn-link" title="数据管理：本机快照恢复、换机迁移" @click="openData">
         <svg fill="none" height="16" viewBox="0 0 24 24" width="16">
           <ellipse cx="12" cy="5" rx="8" ry="3" stroke="currentColor" stroke-width="1.8" />

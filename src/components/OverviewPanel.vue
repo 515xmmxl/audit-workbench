@@ -169,14 +169,14 @@ const catBars = computed(() => {
         </div>
       </div>
 
-      <div class="card">
+      <div class="card quick-start">
         <div class="sec-title">快速上手</div>
         <div class="rec-note" style="font-size: 13.5px; line-height: 1.8">
           1. 在「审计项目」里登记项目与节点，进度一目了然<br />
           2. 在「问题整改」里录入审计发现问题，盯整改期限、一键销号<br />
           3. 在「审计计划」里分「集团级 / 公司级」登记年度审计计划<br />
           4. 到期/逾期的事项会自动顶到上方「今天要处理」<br />
-          5. 顶栏「导入 Excel / 导出 Excel」可批量交换数据，模板在导入弹窗内下载
+          5. 各模块工具栏的「导入 Excel / 导出 Excel」可批量交换数据，模板在导入弹窗内下载
         </div>
       </div>
     </div>

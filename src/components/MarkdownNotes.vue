@@ -62,10 +62,17 @@ const blocks = computed<Block[]>(() => {
       result.push({ type: "heading", segments: parseInline(heading[1]) });
       continue;
     }
-    const item = t.match(/^[-*]\s+(.*)$/);
-    if (item) {
+    const bracketHeading = t.match(/^【(.+)】$/);
+    if (bracketHeading) {
       flushPara();
-      list.push(parseInline(item[1]));
+      flushList();
+      result.push({ type: "heading", segments: parseInline(bracketHeading[1]) });
+      continue;
+    }
+    const item = t.match(/^(?:[-*]|•|·)\s*(.*)$/);
+    if (item && item[1].trim()) {
+      flushPara();
+      list.push(parseInline(item[1].trim()));
       continue;
     }
     flushList();

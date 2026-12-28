@@ -45,7 +45,7 @@ function unique(list) {
 
 function emitSection(title, entries, lines) {
   if (!entries.length) return;
-  lines.push(`### ${title}`, "");
+  lines.push(`【${title}】`);
   for (const entry of entries) lines.push(entry);
   lines.push("");
 }
@@ -67,7 +67,7 @@ if (previous) {
     if (["chore", "docs", "test", "ci"].includes(type)) continue;
     let desc = rawDesc.trim();
     if (breaking) desc += "（不兼容变更）";
-    const entry = scope ? `- ${desc}（${scope}）` : `- ${desc}`;
+    const entry = scope ? `• ${desc}（${scope}）` : `• ${desc}`;
     if (type === "feat") features.push(entry);
     else if (type === "fix") fixes.push(entry);
     else others.push(entry);
@@ -78,7 +78,7 @@ if (previous) {
   emitSection("修复", unique(fixes), lines);
   emitSection("优化", unique(others), lines);
   if (!lines.length) {
-    lines.push("- 例行发布，无用户可感知的变更。", "");
+    lines.push("• 例行发布，无用户可感知的变更。", "");
   }
   if (version) {
     console.log(`更新说明基于 ${previous.tag}..HEAD 生成（v${version}）`);
@@ -87,7 +87,7 @@ if (previous) {
 } else if (existsSync(fallbackPath)) {
   notes = readFileSync(fallbackPath, "utf8").trim() + "\n";
 } else {
-  notes = `- 内审工作台 v${version || ""} 发布。\n`;
+  notes = `• 内审工作台 v${version || ""} 发布。\n`;
 }
 
 mkdirSync(dirname(outPath), { recursive: true });

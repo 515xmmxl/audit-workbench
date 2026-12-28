@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, watchEffect } from "vue";
-import { message } from "@tauri-apps/plugin-dialog";
+import { message } from "./appDialog";
 import TopBar from "./components/TopBar.vue";
 import OverviewPanel from "./components/OverviewPanel.vue";
 import ProjectsPanel from "./components/ProjectsPanel.vue";
@@ -11,6 +11,8 @@ import RecordModal from "./components/RecordModal.vue";
 import ImportDialog from "./components/ImportDialog.vue";
 import DataDialog from "./components/DataDialog.vue";
 import OptionsDialog from "./components/OptionsDialog.vue";
+import AppDialog from "./components/AppDialog.vue";
+import UpdateDialog from "./components/UpdateDialog.vue";
 import { reload, store, years } from "./store";
 import { errText } from "./utils";
 
@@ -117,4 +119,6 @@ onMounted(async () => {
   <ImportDialog />
   <DataDialog />
   <OptionsDialog />
+  <AppDialog />
+  <UpdateDialog />
 </template>

@@ -12,6 +12,9 @@ src-tauri/target
 src-tauri/gen/schemas
 *.log
 
+# 发布流水线生成的更新说明临时目录
+.release-work/
+
 # 本地签名私钥与临时文件（切勿提交）
 *.key
 *.pem

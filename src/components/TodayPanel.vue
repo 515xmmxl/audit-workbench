@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { message } from "@tauri-apps/plugin-dialog";
+import { message } from "../appDialog";
 import { api } from "../api";
 import { reload, todayItems } from "../store";
 import { errText } from "../utils";

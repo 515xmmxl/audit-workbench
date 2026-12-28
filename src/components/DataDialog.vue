@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
-import { confirm, message, open, save } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
+import { confirm, message } from "../appDialog";
 import { api } from "../api";
 import { reload, ui } from "../store";
 import type { BackupInfo } from "../types";

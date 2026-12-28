@@ -1,4 +1,5 @@
-import { message, open, save } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
+import { message } from "./appDialog";
 import { api } from "./api";
 import { store, ui } from "./store";
 import type { TableKey } from "./types";

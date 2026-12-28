@@ -81,6 +81,12 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: node scripts/sync-version.mjs
 
+      - name: 生成版本更新说明
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: node scripts/release-notes.mjs --version "$env:VERSION" --out .release-work/release-notes.md
+
       - name: 校验签名密钥
         shell: pwsh
         env:
@@ -122,9 +128,13 @@ jobs:
           Copy-Item $sig.FullName "dist-release/$asset.sig"
           $signature = (Get-Content $sig.FullName -Raw).Trim()
           $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$($env:TAG)/$asset"
+          $notes = "内审工作台 v$($env:VERSION)"
+          if (Test-Path ".release-work/release-notes.md") {
+            $notes = (Get-Content ".release-work/release-notes.md" -Raw).Trim()
+          }
           $latest = [ordered]@{
             version   = $env:VERSION
-            notes     = "内审工作台 v$($env:VERSION)"
+            notes     = $notes
             pub_date  = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
             platforms = @{
               "windows-x86_64" = @{ signature = $signature; url = $url }
@@ -146,7 +156,7 @@ jobs:
             exit 1
           }
           $assets = @(Get-ChildItem dist-release | ForEach-Object { $_.FullName })
-          gh release create $env:TAG @assets --title "内审工作台 v$($env:VERSION)" --latest --notes "内审工作台 v$($env:VERSION)（Windows x64）`n`n- 下载 AuditWorkbench_$($env:VERSION)_x64-setup.exe 安装（当前用户安装，无需管理员权限）`n- 已安装用户可在应用顶栏点击「检查更新」自动升级`n- 数据保存在本机，卸载/升级不会删除业务数据"
+          gh release create $env:TAG @assets --title "内审工作台 v$($env:VERSION)" --latest --notes-file ".release-work/release-notes.md"
 
   # ============================================================
   # 后续如需 macOS / Linux，可参照上方步骤追加 job

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { message, save } from "@tauri-apps/plugin-dialog";
+import { save } from "@tauri-apps/plugin-dialog";
+import { message } from "../appDialog";
 import { api } from "../api";
 import { KIND_LABELS } from "../excelActions";
 import { reload, ui } from "../store";

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { confirm, message } from "@tauri-apps/plugin-dialog";
+import { confirm, message } from "../appDialog";
 import { api } from "../api";
 import { exportExcel, pickImportExcel } from "../excelActions";
 import { ISSUE_STATUS } from "../options";

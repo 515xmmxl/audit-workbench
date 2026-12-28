@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { message } from "@tauri-apps/plugin-dialog";
+import { message } from "../appDialog";
 import { api } from "../api";
 import { OPTION_GROUPS } from "../options";
 import { store, ui } from "../store";

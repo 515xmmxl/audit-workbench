@@ -13,6 +13,8 @@ export const store = reactive({
   /** 可配置的下拉选项（key 与后端 option_items 分组一致） */
   options: {} as Record<string, string[]>,
   activeTab: "overview",
+  /** 年度筛选：空串表示全部年度 */
+  currentYear: "",
 });
 
 export type AnyRecord = Project | Issue | Plan | Regulation;
@@ -66,6 +68,23 @@ export function selectableValues(
   return list;
 }
 
+/** 是否属于当前选中的年度（未选择年度时全部命中） */
+export function matchYear(r: { year: string }): boolean {
+  return !store.currentYear || (r.year || "") === store.currentYear;
+}
+
+/** 可选年度：四类数据中出现过的年度 + 当前自然年，按年份倒序 */
+export const years = computed<string[]>(() => {
+  const set = new Set<string>();
+  for (const list of [store.projects, store.issues, store.plans, store.regulations]) {
+    for (const r of list) {
+      if (r.year) set.add(r.year);
+    }
+  }
+  set.add(String(new Date().getFullYear()));
+  return [...set].sort((a, b) => Number(b) - Number(a));
+});
+
 export function planNameOf(id: number | null | undefined): string {
   if (!id) return "";
   const p = store.plans.find((x) => x.id === id);
@@ -78,6 +97,7 @@ export const issueStats = computed(() => {
   let overdue = 0;
   const cat: Record<string, number> = {};
   for (const r of store.issues) {
+    if (!matchYear(r)) continue;
     if (r.status === "已销号") closed++;
     else if (r.dueDate) {
       const diff = daysDiff(fmtDate(r.dueDate));
@@ -96,9 +116,11 @@ export const issueStats = computed(() => {
 });
 
 export const projectStats = computed(() => {
-  const total = store.projects.length;
+  let total = 0;
   const sc: Record<string, number> = {};
   for (const r of store.projects) {
+    if (!matchYear(r)) continue;
+    total++;
     const s = r.status || "未分类";
     sc[s] = (sc[s] || 0) + 1;
   }
@@ -106,13 +128,25 @@ export const projectStats = computed(() => {
 });
 
 export const planStats = computed(() => {
+  let total = 0;
   let group = 0;
   let company = 0;
+  let done = 0;
+  let doneGroup = 0;
+  let doneCompany = 0;
   for (const p of store.plans) {
-    if ((p.level || "集团级") === "集团级") group++;
+    if (!matchYear(p)) continue;
+    total++;
+    const isGroup = (p.level || "集团级") === "集团级";
+    if (isGroup) group++;
     else company++;
+    if (p.status === "已完成") {
+      done++;
+      if (isGroup) doneGroup++;
+      else doneCompany++;
+    }
   }
-  return { total: store.plans.length, group, company };
+  return { total, group, company, done, doneGroup, doneCompany };
 });
 
 export interface TodayItem {
@@ -127,6 +161,7 @@ export interface TodayItem {
 export const todayItems = computed<TodayItem[]>(() => {
   const items: TodayItem[] = [];
   for (const r of store.issues) {
+    if (!matchYear(r)) continue;
     if (r.status === "已销号") continue;
     if (!r.dueDate) continue;
     const diff = daysDiff(fmtDate(r.dueDate));
@@ -142,6 +177,7 @@ export const todayItems = computed<TodayItem[]>(() => {
     });
   }
   for (const r of store.projects) {
+    if (!matchYear(r)) continue;
     if (r.status === "已完成") continue;
     if (!r.submitDate) continue;
     const diff = daysDiff(fmtDate(r.submitDate));

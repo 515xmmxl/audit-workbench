@@ -4,7 +4,7 @@ import { confirm, message } from "@tauri-apps/plugin-dialog";
 import { api } from "../api";
 import { exportExcel, pickImportExcel } from "../excelActions";
 import { ISSUE_STATUS } from "../options";
-import { issueStats, optionValues, reload, store, ui } from "../store";
+import { issueStats, matchYear, optionValues, reload, store, ui } from "../store";
 import type { Issue } from "../types";
 import { daysDiff, errText, fmtDate, statusClass } from "../utils";
 
@@ -16,6 +16,7 @@ const rows = computed<Issue[]>(() => {
   const f = filter.value;
   return store.issues
     .filter((r) => {
+      if (!matchYear(r)) return false;
       if (f && (r.status || "") !== f) return false;
       if (kw) {
         const hay = `${r.description || ""} ${r.unit || ""}`.toLowerCase();
@@ -39,6 +40,44 @@ function isOverdue(r: Issue): boolean {
   if (r.status === "已销号") return false;
   const diff = r.dueDate ? daysDiff(fmtDate(r.dueDate)) : null;
   return diff !== null && diff < 0;
+}
+
+const selected = ref<number[]>([]);
+
+function onToggleSelect(id: number, e: Event) {
+  const checked = (e.target as HTMLInputElement).checked;
+  if (checked) {
+    if (!selected.value.includes(id)) selected.value.push(id);
+  } else {
+    selected.value = selected.value.filter((x) => x !== id);
+  }
+}
+
+const selectedVisible = computed(() => {
+  const ids = new Set(rows.value.map((r) => r.id));
+  return selected.value.filter((id) => ids.has(id));
+});
+
+async function onBatchClose() {
+  const ids = selectedVisible.value;
+  if (!ids.length) {
+    await message("请先勾选要销号的问题（卡片标题前的复选框）", {
+      title: "批量销号",
+      kind: "warning",
+    });
+    return;
+  }
+  try {
+    await api.closeIssues(ids);
+    selected.value = [];
+    await reload();
+    await message(`已批量销号 ${ids.length} 条问题（销号日期为今天）。`, {
+      title: "批量销号",
+      kind: "info",
+    });
+  } catch (e) {
+    await message(`批量销号失败：${errText(e)}`, { title: "批量销号", kind: "error" });
+  }
 }
 
 function openAdd() {
@@ -88,6 +127,9 @@ async function onDelete(r: Issue) {
         <option value="">全部</option>
         <option v-for="s in optionValues('issueStatus', ISSUE_STATUS)" :key="s" :value="s">{{ s }}</option>
       </select>
+      <button class="btn btn-ghost" title="将勾选的问题批量销号（销号日期为今天）" @click="onBatchClose">
+        批量销号{{ selectedVisible.length ? `（${selectedVisible.length}）` : "" }}
+      </button>
       <button class="btn btn-ghost" title="导入问题整改（重复覆盖、新行追加）" @click="pickImportExcel('issues')">
         导入 Excel
       </button>
@@ -126,9 +168,17 @@ async function onDelete(r: Issue) {
         <div class="empty-title">暂无问题</div>
         <div class="empty-hint">点击右上角「新增问题」录入审计发现</div>
       </div>
-      <div v-for="r in rows" :key="r.id" class="rec-card">
+      <div v-for="r in rows" :key="r.id" class="rec-card" :class="{ checked: selected.includes(r.id) }">
         <div class="rec-head">
-          <span class="rec-title">{{ r.description }}</span>
+          <label class="rec-check-wrap">
+            <input
+              :checked="selected.includes(r.id)"
+              class="rec-check"
+              type="checkbox"
+              @change="onToggleSelect(r.id, $event)"
+            />
+            <span class="rec-title">{{ r.description }}</span>
+          </label>
           <span class="pill" :class="statusClass(r.status)">{{ r.status }}</span>
         </div>
         <div class="rec-meta">

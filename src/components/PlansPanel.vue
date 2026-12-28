@@ -3,13 +3,14 @@ import { computed, ref } from "vue";
 import { confirm, message } from "@tauri-apps/plugin-dialog";
 import { api } from "../api";
 import { exportExcel, pickImportExcel } from "../excelActions";
-import { PLAN_STATUS } from "../options";
-import { optionValues, planStats, reload, store, ui } from "../store";
+import { AUDIT_TYPES, PLAN_STATUS } from "../options";
+import { matchYear, optionValues, planStats, reload, store, ui } from "../store";
 import type { Plan } from "../types";
 import { errText, fmtDate, statusClass } from "../utils";
 
 const level = ref<"集团级" | "公司级">("集团级");
 const q = ref("");
+const typeFilter = ref("");
 const filter = ref("");
 
 const rows = computed<Plan[]>(() => {
@@ -17,8 +18,10 @@ const rows = computed<Plan[]>(() => {
   const f = filter.value;
   return store.plans
     .filter((r) => {
+      if (!matchYear(r)) return false;
       if ((r.level || "集团级") !== level.value) return false;
       if (f && (r.status || "") !== f) return false;
+      if (typeFilter.value && (r.auditType || "") !== typeFilter.value) return false;
       if (kw) {
         const hay = `${r.name || ""} ${r.auditedUnit || ""}`.toLowerCase();
         if (!hay.includes(kw)) return false;
@@ -59,6 +62,35 @@ async function onDelete(r: Plan) {
     await message(`删除失败：${errText(e)}`, { title: "删除计划", kind: "error" });
   }
 }
+
+/** 同步为另一级别计划：集团级→公司级（不关联），公司级→集团级并关联原公司级计划 */
+async function syncPlan(r: Plan) {
+  const toCompany = (r.level || "集团级") === "集团级";
+  const next: Plan = {
+    id: 0,
+    year: r.year,
+    name: r.name + (toCompany ? "（公司级）" : "（集团级）"),
+    level: toCompany ? "公司级" : "集团级",
+    parentId: toCompany ? null : r.id,
+    auditType: r.auditType,
+    auditedUnit: r.auditedUnit,
+    owner: r.owner,
+    startDate: r.startDate,
+    endDate: r.endDate,
+    status: "计划中",
+    remark: r.remark,
+  };
+  try {
+    await api.savePlan(next);
+    await reload();
+    await message(`已同步为${toCompany ? "公司级" : "集团级"}计划：${next.name}`, {
+      title: "同步计划",
+      kind: "info",
+    });
+  } catch (e) {
+    await message(`同步失败：${errText(e)}`, { title: "同步计划", kind: "error" });
+  }
+}
 </script>
 
 <template>
@@ -89,6 +121,10 @@ async function onDelete(r: Plan) {
 
     <div class="toolbar">
       <input v-model="q" class="search" placeholder="搜索计划名称 / 被审计单位" type="search" />
+      <select v-model="typeFilter">
+        <option value="">全部类型</option>
+        <option v-for="t in optionValues('auditType', AUDIT_TYPES)" :key="t" :value="t">{{ t }}</option>
+      </select>
       <select v-model="filter">
         <option value="">全部</option>
         <option v-for="s in optionValues('planStatus', PLAN_STATUS)" :key="s" :value="s">{{ s }}</option>
@@ -146,6 +182,9 @@ async function onDelete(r: Plan) {
         <div v-if="r.remark" class="rec-note">{{ r.remark }}</div>
         <div class="rec-actions">
           <button class="btn btn-ghost btn-sm" @click="openEdit(r)">编辑</button>
+          <button class="btn btn-ghost btn-sm" @click="syncPlan(r)">
+            {{ (r.level || "集团级") === "集团级" ? "同步为公司级" : "同步为集团级" }}
+          </button>
           <button class="btn btn-danger-ghost btn-sm" @click="onDelete(r)">删除</button>
         </div>
       </div>

@@ -9,7 +9,7 @@ use crate::options::FieldOptions;
 use calamine::{open_workbook_auto, Reader};
 use rusqlite::Connection;
 use serde::Serialize;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -45,13 +45,32 @@ struct ProjectRow {
     data: Project,
 }
 
+/// 计划行携带「所属公司级计划」名称，写入后统一解析为 parent_id
+struct PlanRow {
+    parent_name: String,
+    data: Plan,
+}
+
 struct ParsedData {
     file_name: String,
     projects: Vec<ProjectRow>,
     issues: Vec<Issue>,
-    plans: Vec<Plan>,
+    plans: Vec<PlanRow>,
     regulations: Vec<Regulation>,
     errors: Vec<RowError>,
+}
+
+/// 解析「年度」列；留空时按日期字段优先级推断
+fn parse_year(map: &HashMap<String, usize>, row: &[String], dates: &[&str]) -> String {
+    let raw = db::year_of(&cell_of(map, row, "年度"));
+    if !raw.is_empty() {
+        return raw;
+    }
+    dates
+        .iter()
+        .map(|d| db::year_of(d))
+        .find(|y| !y.is_empty())
+        .unwrap_or_default()
 }
 
 /* ---------------- 工作簿读取 ---------------- */
@@ -173,6 +192,16 @@ fn parse_projects(
         d.submit_date = parse_date_field(&cell_of(&map, row, "上报日期"), "上报日期", &mut msgs);
         d.decision_date = parse_date_field(&cell_of(&map, row, "审计决定日期"), "审计决定日期", &mut msgs);
         d.remark = cell_of(&map, row, "备注");
+        let inferred_year = {
+            let dates = [
+                d.report_date.as_str(),
+                d.submit_date.as_str(),
+                d.decision_date.as_str(),
+                d.handover_date.as_str(),
+            ];
+            parse_year(&map, row, &dates)
+        };
+        d.year = inferred_year;
         if msgs.is_empty() {
             out.push(ProjectRow {
                 plan_name,
@@ -236,6 +265,15 @@ fn parse_issues(
         d.due_date = parse_date_field(&cell_of(&map, row, "整改期限"), "整改期限", &mut msgs);
         d.close_date = parse_date_field(&cell_of(&map, row, "销号日期"), "销号日期", &mut msgs);
         d.remark = cell_of(&map, row, "备注");
+        let inferred_year = {
+            let dates = [
+                d.found_date.as_str(),
+                d.due_date.as_str(),
+                d.close_date.as_str(),
+            ];
+            parse_year(&map, row, &dates)
+        };
+        d.year = inferred_year;
         if msgs.is_empty() {
             out.push(d);
         } else {
@@ -252,7 +290,7 @@ fn parse_plans(
     sheet_name: &str,
     grid: &[Vec<String>],
     opts: &FieldOptions,
-    out: &mut Vec<Plan>,
+    out: &mut Vec<PlanRow>,
     errors: &mut Vec<RowError>,
 ) -> bool {
     let (header_idx, map) = match find_header(grid) {
@@ -270,6 +308,7 @@ fn parse_plans(
         let excel_row = (idx + 1) as u32;
         let mut msgs: Vec<String> = Vec::new();
         let mut d = Plan::default();
+        let parent_name = cell_of(&map, row, "所属公司级计划");
         d.name = cell_of(&map, row, "计划名称");
         if d.name.is_empty() {
             msgs.push("计划名称不能为空".into());
@@ -302,8 +341,16 @@ fn parse_plans(
             &mut msgs,
         );
         d.remark = cell_of(&map, row, "备注");
+        let inferred_year = {
+            let dates = [d.start_date.as_str(), d.end_date.as_str()];
+            parse_year(&map, row, &dates)
+        };
+        d.year = inferred_year;
         if msgs.is_empty() {
-            out.push(d);
+            out.push(PlanRow {
+                parent_name,
+                data: d,
+            });
         } else {
             errors.push(RowError {
                 row: excel_row,
@@ -355,6 +402,11 @@ fn parse_regulations(
         d.summary = cell_of(&map, row, "要点摘要");
         d.url = cell_of(&map, row, "原文链接");
         d.updated_date = parse_date_field(&cell_of(&map, row, "更新时间"), "更新时间", &mut msgs);
+        let inferred_year = {
+            let dates = [d.updated_date.as_str()];
+            parse_year(&map, row, &dates)
+        };
+        d.year = inferred_year;
         if msgs.is_empty() {
             out.push(d);
         } else {
@@ -458,10 +510,27 @@ pub fn preview(conn: &Connection, kind: Kind, path: &str) -> Result<ImportPrevie
                 .map(|r| db::issue_key(&r.description, &r.unit)),
             &existing.issue_keys,
         ),
-        Kind::Plans => count_keys(
-            parsed.plans.iter().map(|r| r.name.trim().to_string()),
-            &existing.plan_names,
-        ),
+        Kind::Plans => {
+            let counts = count_keys(
+                parsed.plans.iter().map(|r| r.data.name.trim().to_string()),
+                &existing.plan_names,
+            );
+            let plan_ids = db::plan_name_id_map(conn)?;
+            let unmatched = parsed
+                .plans
+                .iter()
+                .filter(|r| {
+                    let pn = r.parent_name.trim();
+                    !pn.is_empty() && !plan_ids.contains_key(pn)
+                })
+                .count();
+            if unmatched > 0 {
+                notes.push(format!(
+                    "有 {unmatched} 行「所属公司级计划」未匹配到现有计划，导入后该字段将留空（可先导入审计计划或核对名称）"
+                ));
+            }
+            counts
+        }
         Kind::Regulations => count_keys(
             parsed
                 .regulations
@@ -532,18 +601,36 @@ pub fn apply(conn: &mut Connection, kind: Kind, path: &str) -> Result<ImportResu
         }
         Kind::Plans => {
             let mut plan_map = db::plan_name_id_map(&tx)?;
-            for d in &parsed.plans {
+            // 第一遍：写入计划本身（所属公司级计划先清空）
+            for r in &parsed.plans {
+                let mut d = r.data.clone();
+                d.parent_id = None;
                 let name = d.name.trim().to_string();
                 if let Some(&id) = plan_map.get(&name) {
-                    let mut row = d.clone();
-                    row.id = id;
-                    db::update_plan(&tx, &row)?;
+                    d.id = id;
+                    db::update_plan(&tx, &d)?;
                     updated += 1;
                 } else {
-                    let id = db::insert_plan(&tx, d)?;
+                    let id = db::insert_plan(&tx, &d)?;
                     plan_map.insert(name, id);
                     inserted += 1;
                 }
+            }
+            // 第二遍：按名称回填「所属公司级计划」关联（可引用本次新增或覆盖的计划）
+            for r in &parsed.plans {
+                let pn = r.parent_name.trim();
+                if pn.is_empty() {
+                    continue;
+                }
+                let Some(&id) = plan_map.get(r.data.name.trim()) else {
+                    continue;
+                };
+                let parent_id = plan_map.get(pn).copied().filter(|&p| p != id);
+                tx.execute(
+                    "UPDATE plans SET parent_id = ?1 WHERE id = ?2",
+                    rusqlite::params![parent_id, id],
+                )
+                .map_err(|e| format!("写入所属公司级计划失败：{e}"))?;
             }
         }
         Kind::Regulations => {

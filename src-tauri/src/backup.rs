@@ -169,20 +169,60 @@ pub fn restore_latest(conn: &mut Connection, backup_dir: &Path) -> Result<Backup
     Ok(info)
 }
 
-fn copy_from_bak(conn: &mut Connection) -> Result<(), String> {
-    let tx = conn
-        .transaction()
-        .map_err(|e| format!("开启恢复事务失败：{e}"))?;
-    let mut sql = String::from(
+fn has_column(conn: &Connection, schema: &str, table: &str, column: &str) -> Result<bool, String> {
+    let mut stmt = conn
+        .prepare(&format!("PRAGMA {schema}.table_info({table})"))
+        .map_err(|e| format!("读取备份结构失败：{e}"))?;
+    let rows = stmt
+        .query_map([], |r| r.get::<_, String>(1))
+        .map_err(|e| format!("读取备份结构失败：{e}"))?;
+    for row in rows {
+        if row.map_err(|e| format!("读取备份结构失败：{e}"))? == column {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// 复制四张业务表：兼容旧版备份/迁移包缺少 year、parent_id 列的情况
+fn copy_business_tables(tx: &Connection, schema: &str) -> Result<(), String> {
+    let has_year = has_column(tx, schema, "projects", "year")?;
+    let has_parent = has_column(tx, schema, "plans", "parent_id")?;
+    let year_expr = if has_year { "year" } else { "''" };
+    let parent_expr = if has_parent { "parent_id" } else { "NULL" };
+
+    let project_cols = "id, seq, name, report_no, business_mode, audit_type, status, audited, manager, accountant,
+        chief, plan_id, contract_amount, settlement_amount, mgmt_fee_rate, mgmt_fee_payable, salary_payable,
+        paid_total, book_profit, profit_loss, risk_deposit_payable, risk_deposit_paid, handover_date,
+        report_date, submit_date, decision_date, remark, created_at, updated_at";
+    let issue_cols = "id, description, category, unit, status, found_date, due_date, close_date, remark, created_at, updated_at";
+    let plan_cols = "id, name, plan_level, audit_type, audited_unit, owner, start_date, end_date, status, remark, created_at, updated_at";
+    let reg_cols = "id, title, category, doc_no, summary, url, updated_date, created_at, updated_at";
+
+    let sql = format!(
         "DELETE FROM projects;
          DELETE FROM issues;
          DELETE FROM plans;
          DELETE FROM regulations;
-         INSERT INTO projects SELECT * FROM bak.projects;
-         INSERT INTO issues SELECT * FROM bak.issues;
-         INSERT INTO plans SELECT * FROM bak.plans;
-         INSERT INTO regulations SELECT * FROM bak.regulations;",
+         INSERT INTO projects ({project_cols}, year) SELECT {project_cols}, {year_expr} FROM {schema}.projects;
+         INSERT INTO issues ({issue_cols}, year) SELECT {issue_cols}, {year_expr} FROM {schema}.issues;
+         INSERT INTO plans ({plan_cols}, year, parent_id) SELECT {plan_cols}, {year_expr}, {parent_expr} FROM {schema}.plans;
+         INSERT INTO regulations ({reg_cols}, year) SELECT {reg_cols}, {year_expr} FROM {schema}.regulations;"
     );
+    tx.execute_batch(&sql)
+        .map_err(|e| format!("恢复数据失败：{e}"))?;
+    // 旧版备份/迁移包没有年度列：按日期字段回填，避免数据全部变成未分类
+    if !has_year {
+        crate::db::backfill_years(tx)?;
+    }
+    Ok(())
+}
+
+fn copy_from_bak(conn: &mut Connection) -> Result<(), String> {
+    let tx = conn
+        .transaction()
+        .map_err(|e| format!("开启恢复事务失败：{e}"))?;
+    copy_business_tables(&tx, "bak")?;
     // 备份来自旧版本时可能没有选项表，存在才复制
     let has_options: i64 = tx
         .query_row(
@@ -192,10 +232,9 @@ fn copy_from_bak(conn: &mut Connection) -> Result<(), String> {
         )
         .map_err(|e| format!("读取备份结构失败：{e}"))?;
     if has_options > 0 {
-        sql.push_str("DELETE FROM option_items; INSERT INTO option_items SELECT * FROM bak.option_items;");
+        tx.execute_batch("DELETE FROM option_items; INSERT INTO option_items SELECT * FROM bak.option_items;")
+            .map_err(|e| format!("恢复数据失败：{e}"))?;
     }
-    tx.execute_batch(&sql)
-        .map_err(|e| format!("恢复数据失败：{e}"))?;
     tx.commit().map_err(|e| format!("提交恢复失败：{e}"))?;
     Ok(())
 }
@@ -288,6 +327,7 @@ fn copy_from_migration(conn: &mut Connection) -> Result<(), String> {
     let tx = conn
         .transaction()
         .map_err(|e| format!("开启导入事务失败：{e}"))?;
+    copy_business_tables(&tx, "mib")?;
     // 旧版迁移包可能没有 settings 表：存在才复制
     let has_settings: i64 = tx
         .query_row(
@@ -303,24 +343,14 @@ fn copy_from_migration(conn: &mut Connection) -> Result<(), String> {
             |r| r.get(0),
         )
         .map_err(|e| format!("读取迁移包结构失败：{e}"))?;
-    let mut sql = String::from(
-        "DELETE FROM projects;
-         DELETE FROM issues;
-         DELETE FROM plans;
-         DELETE FROM regulations;
-         INSERT INTO projects SELECT * FROM mib.projects;
-         INSERT INTO issues SELECT * FROM mib.issues;
-         INSERT INTO plans SELECT * FROM mib.plans;
-         INSERT INTO regulations SELECT * FROM mib.regulations;",
-    );
     if has_settings > 0 {
-        sql.push_str("DELETE FROM settings; INSERT INTO settings SELECT * FROM mib.settings;");
+        tx.execute_batch("DELETE FROM settings; INSERT INTO settings SELECT * FROM mib.settings;")
+            .map_err(|e| format!("导入数据失败：{e}"))?;
     }
     if has_options > 0 {
-        sql.push_str("DELETE FROM option_items; INSERT INTO option_items SELECT * FROM mib.option_items;");
+        tx.execute_batch("DELETE FROM option_items; INSERT INTO option_items SELECT * FROM mib.option_items;")
+            .map_err(|e| format!("导入数据失败：{e}"))?;
     }
-    tx.execute_batch(&sql)
-        .map_err(|e| format!("导入数据失败：{e}"))?;
     tx.commit().map_err(|e| format!("提交导入失败：{e}"))?;
     Ok(())
 }

@@ -14,7 +14,8 @@ import {
 } from "../options";
 import { reload, selectableValues, store, ui } from "../store";
 import type { Issue, Plan, Project, Regulation, TableKey } from "../types";
-import { centsToYuanInput, errText, normDate, yuanToCents } from "../utils";
+import { centsToYuanInput, errText, normDate, parsePct, parseYuanCents, yuanToCents } from "../utils";
+import YearSelect from "./YearSelect.vue";
 
 const kind = ref<TableKey>("projects");
 const saving = ref(false);
@@ -33,6 +34,7 @@ const title = computed(() => {
 /* ---------------- 表单模型 ---------------- */
 const pf = reactive({
   id: 0,
+  year: "",
   seq: "",
   name: "",
   reportNo: "",
@@ -63,6 +65,7 @@ const pf = reactive({
 
 const ifm = reactive({
   id: 0,
+  year: "",
   description: "",
   category: ISSUE_CATEGORIES[0],
   unit: "",
@@ -75,8 +78,10 @@ const ifm = reactive({
 
 const plf = reactive({
   id: 0,
+  year: "",
   name: "",
   level: PLAN_LEVELS[0],
+  parentId: "",
   auditType: AUDIT_TYPES[0],
   auditedUnit: "",
   owner: "",
@@ -88,12 +93,69 @@ const plf = reactive({
 
 const rf = reactive({
   id: 0,
+  year: "",
   title: "",
   category: REG_CATEGORIES[0],
   docNo: "",
   summary: "",
   url: "",
   updatedDate: "",
+});
+
+function defaultYear(): string {
+  return store.currentYear || String(new Date().getFullYear());
+}
+
+/** 应上缴管理费 = 含税结算金额 × 管理费上缴比例（任一字段变化时自动重算） */
+function autoCalcMgmtFee() {
+  const cents = parseYuanCents(pf.settlementAmount);
+  const pct = parsePct(pf.mgmtFeeRate);
+  if (cents === null || pct === null) return;
+  pf.mgmtFeePayable = (Math.round(cents * pct) / 100).toFixed(2);
+}
+
+const settlementModel = computed({
+  get: () => pf.settlementAmount,
+  set: (v: string) => {
+    pf.settlementAmount = v;
+    autoCalcMgmtFee();
+  },
+});
+
+const mgmtRateModel = computed({
+  get: () => pf.mgmtFeeRate,
+  set: (v: string) => {
+    pf.mgmtFeeRate = v;
+    autoCalcMgmtFee();
+  },
+});
+
+/** 项目「所属计划」下拉：按项目年度过滤，保留当前已关联的计划 */
+const projectPlanOptions = computed(() => {
+  const list = store.plans.filter((p) => !pf.year || (p.year || "") === pf.year);
+  if (pf.planId && !list.some((p) => String(p.id) === pf.planId)) {
+    const cur = store.plans.find((p) => String(p.id) === pf.planId);
+    if (cur) return [cur, ...list];
+  }
+  return list;
+});
+
+/** 集团级计划「所属公司级计划」下拉：仅列出同年度公司级计划 */
+const parentPlanOptions = computed(() => {
+  const list = store.plans.filter(
+    (p) =>
+      (p.level || "") === "公司级" && p.id !== plf.id && (!plf.year || (p.year || "") === plf.year),
+  );
+  if (plf.parentId && !list.some((p) => String(p.id) === plf.parentId)) {
+    const cur = store.plans.find((p) => String(p.id) === plf.parentId);
+    if (cur) return [cur, ...list];
+  }
+  return list;
+});
+
+// 计划改为非集团级时清空所属公司级计划
+watch(() => plf.level, (lv) => {
+  if (lv !== "集团级") plf.parentId = "";
 });
 
 watch(
@@ -105,6 +167,7 @@ watch(
       const r = m.record as Project | null;
       Object.assign(pf, {
         id: r?.id ?? 0,
+        year: r ? r.year ?? "" : defaultYear(),
         seq: r?.seq ?? "",
         name: r?.name ?? "",
         reportNo: r?.reportNo ?? "",
@@ -136,6 +199,7 @@ watch(
       const r = m.record as Issue | null;
       Object.assign(ifm, {
         id: r?.id ?? 0,
+        year: r ? r.year ?? "" : defaultYear(),
         description: r?.description ?? "",
         category: r?.category || ISSUE_CATEGORIES[0],
         unit: r?.unit ?? "",
@@ -149,8 +213,10 @@ watch(
       const r = m.record as Plan | null;
       Object.assign(plf, {
         id: r?.id ?? 0,
+        year: r ? r.year ?? "" : defaultYear(),
         name: r?.name ?? "",
         level: r?.level || PLAN_LEVELS[0],
+        parentId: r?.parentId != null ? String(r.parentId) : "",
         auditType: r?.auditType || AUDIT_TYPES[0],
         auditedUnit: r?.auditedUnit ?? "",
         owner: r?.owner ?? "",
@@ -163,6 +229,7 @@ watch(
       const r = m.record as Regulation | null;
       Object.assign(rf, {
         id: r?.id ?? 0,
+        year: r ? r.year ?? "" : defaultYear(),
         title: r?.title ?? "",
         category: r?.category || REG_CATEGORIES[0],
         docNo: r?.docNo ?? "",
@@ -188,6 +255,7 @@ async function onSubmit() {
       if (!pf.name.trim()) throw new Error("请填写项目名称");
       const record: Project = {
         id: pf.id,
+        year: pf.year,
         seq: pf.seq.trim(),
         name: pf.name.trim(),
         reportNo: pf.reportNo.trim(),
@@ -220,6 +288,7 @@ async function onSubmit() {
       if (!ifm.description.trim()) throw new Error("请填写问题描述");
       const record: Issue = {
         id: ifm.id,
+        year: ifm.year,
         description: ifm.description.trim(),
         category: ifm.category,
         unit: ifm.unit.trim(),
@@ -234,8 +303,10 @@ async function onSubmit() {
       if (!plf.name.trim()) throw new Error("请填写计划名称");
       const record: Plan = {
         id: plf.id,
+        year: plf.year,
         name: plf.name.trim(),
         level: plf.level,
+        parentId: plf.level === "集团级" && plf.parentId ? Number(plf.parentId) : null,
         auditType: plf.auditType,
         auditedUnit: plf.auditedUnit.trim(),
         owner: plf.owner.trim(),
@@ -249,6 +320,7 @@ async function onSubmit() {
       if (!rf.title.trim()) throw new Error("请填写法规标题");
       const record: Regulation = {
         id: rf.id,
+        year: rf.year,
         title: rf.title.trim(),
         category: rf.category,
         docNo: rf.docNo.trim(),
@@ -278,6 +350,7 @@ async function onSubmit() {
       <div class="modal-body">
         <!-- 审计项目 -->
         <form v-if="kind === 'projects'" class="form" @submit.prevent="onSubmit">
+          <YearSelect v-model="pf.year" />
           <div class="fg">基本信息</div>
           <div class="form-row">
             <label>序号<input v-model="pf.seq" placeholder="如：1" type="text" /></label>
@@ -305,7 +378,7 @@ async function onSubmit() {
             <label>所属计划
               <select v-model="pf.planId">
                 <option value="">不关联</option>
-                <option v-for="p in store.plans" :key="p.id" :value="String(p.id)">
+                <option v-for="p in projectPlanOptions" :key="p.id" :value="String(p.id)">
                   {{ p.name }}（{{ p.level }}）
                 </option>
               </select>
@@ -315,10 +388,10 @@ async function onSubmit() {
           <div class="fg">金额（元）</div>
           <div class="form-row">
             <label>合同金额<input v-model="pf.contractAmount" inputmode="decimal" placeholder="0.00" type="text" /></label>
-            <label>含税结算金额<input v-model="pf.settlementAmount" inputmode="decimal" placeholder="0.00" type="text" /></label>
+            <label>含税结算金额<input v-model="settlementModel" inputmode="decimal" placeholder="0.00" type="text" /></label>
           </div>
           <div class="form-row">
-            <label>管理费上缴比例<input v-model="pf.mgmtFeeRate" placeholder="如：10%" type="text" /></label>
+            <label>管理费上缴比例<input v-model="mgmtRateModel" placeholder="如：10%" type="text" /></label>
             <label>应上缴管理费<input v-model="pf.mgmtFeePayable" inputmode="decimal" placeholder="0.00" type="text" /></label>
           </div>
           <div class="form-row">
@@ -354,6 +427,7 @@ async function onSubmit() {
 
         <!-- 问题整改 -->
         <form v-else-if="kind === 'issues'" class="form" @submit.prevent="onSubmit">
+          <YearSelect v-model="ifm.year" />
           <label><span class="req">问题描述</span><textarea v-model="ifm.description" placeholder="如：XX项目招投标程序不规范" required rows="2"></textarea></label>
           <div class="form-row">
             <label>问题分类<select v-model="ifm.category"><option v-for="o in selectableValues('issueCategory', ISSUE_CATEGORIES, ifm.category)" :key="o" :value="o">{{ o }}</option></select></label>
@@ -376,6 +450,7 @@ async function onSubmit() {
 
         <!-- 法规制度 -->
         <form v-else-if="kind === 'regulations'" class="form" @submit.prevent="onSubmit">
+          <YearSelect v-model="rf.year" />
           <label><span class="req">标题</span><input v-model="rf.title" placeholder="如：企业内部控制基本规范" required type="text" /></label>
           <div class="form-row">
             <label>分类<select v-model="rf.category"><option v-for="o in selectableValues('regCategory', REG_CATEGORIES, rf.category)" :key="o" :value="o">{{ o }}</option></select></label>
@@ -392,11 +467,18 @@ async function onSubmit() {
 
         <!-- 审计计划 -->
         <form v-else class="form" @submit.prevent="onSubmit">
+          <YearSelect v-model="plf.year" />
           <label><span class="req">计划名称</span><input v-model="plf.name" placeholder="如：2026年度集团重点子公司审计计划" required type="text" /></label>
           <div class="form-row">
             <label>计划级别<select v-model="plf.level"><option v-for="o in selectableValues('planLevel', PLAN_LEVELS, plf.level)" :key="o" :value="o">{{ o }}</option></select></label>
             <label>审计类型<select v-model="plf.auditType"><option v-for="o in selectableValues('auditType', AUDIT_TYPES, plf.auditType)" :key="o" :value="o">{{ o }}</option></select></label>
           </div>
+          <label v-if="plf.level === '集团级'">所属公司级计划
+            <select v-model="plf.parentId">
+              <option value="">不关联（独立计划）</option>
+              <option v-for="p in parentPlanOptions" :key="p.id" :value="String(p.id)">{{ p.name }}</option>
+            </select>
+          </label>
           <div class="form-row">
             <label>被审计单位<input v-model="plf.auditedUnit" placeholder="如：集团本部 / XX子公司" type="text" /></label>
             <label>责任人<input v-model="plf.owner" placeholder="如：张伟" type="text" /></label>

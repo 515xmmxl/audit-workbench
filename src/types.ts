@@ -1,5 +1,6 @@
 export interface Project {
   id: number;
+  year: string;
   seq: string;
   name: string;
   reportNo: string;
@@ -30,6 +31,7 @@ export interface Project {
 
 export interface Issue {
   id: number;
+  year: string;
   description: string;
   category: string;
   unit: string;
@@ -42,8 +44,10 @@ export interface Issue {
 
 export interface Plan {
   id: number;
+  year: string;
   name: string;
   level: string;
+  parentId: number | null;
   auditType: string;
   auditedUnit: string;
   owner: string;
@@ -55,6 +59,7 @@ export interface Plan {
 
 export interface Regulation {
   id: number;
+  year: string;
   title: string;
   category: string;
   docNo: string;

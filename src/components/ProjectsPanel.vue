@@ -3,19 +3,22 @@ import { computed, ref } from "vue";
 import { confirm, message } from "@tauri-apps/plugin-dialog";
 import { api } from "../api";
 import { exportExcel, pickImportExcel } from "../excelActions";
-import { PROJECT_STATUS } from "../options";
-import { optionValues, planNameOf, projectStats, reload, store, ui } from "../store";
+import { AUDIT_TYPES, PROJECT_STATUS } from "../options";
+import { matchYear, optionValues, planNameOf, projectStats, reload, store, ui } from "../store";
 import type { Project } from "../types";
 import { daysDiff, errText, fmtDate, fmtMoney, statusClass } from "../utils";
 
 const q = ref("");
+const typeFilter = ref("");
 const filter = ref("");
 
 const rows = computed<Project[]>(() => {
   const kw = q.value.trim().toLowerCase();
   const f = filter.value;
   const list = store.projects.filter((r) => {
+    if (!matchYear(r)) return false;
     if (f && (r.status || "") !== f) return false;
+    if (typeFilter.value && (r.auditType || "") !== typeFilter.value) return false;
     if (kw) {
       const hay = `${r.name || ""} ${r.reportNo || ""}`.toLowerCase();
       if (!hay.includes(kw)) return false;
@@ -84,6 +87,10 @@ async function onDelete(r: Project) {
 
     <div class="toolbar">
       <input v-model="q" class="search" placeholder="搜索项目名称 / 报告号" type="search" />
+      <select v-model="typeFilter">
+        <option value="">全部类型</option>
+        <option v-for="t in optionValues('auditType', AUDIT_TYPES)" :key="t" :value="t">{{ t }}</option>
+      </select>
       <select v-model="filter">
         <option value="">全部</option>
         <option v-for="s in optionValues('projectStatus', PROJECT_STATUS)" :key="s" :value="s">{{ s }}</option>

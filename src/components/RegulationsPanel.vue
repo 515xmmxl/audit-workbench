@@ -4,7 +4,7 @@ import { confirm, message } from "@tauri-apps/plugin-dialog";
 import { api } from "../api";
 import { exportExcel, pickImportExcel } from "../excelActions";
 import { REG_CATEGORIES } from "../options";
-import { optionValues, reload, store, ui } from "../store";
+import { matchYear, optionValues, reload, store, ui } from "../store";
 import type { Regulation } from "../types";
 import { errText, fmtDate } from "../utils";
 
@@ -16,6 +16,7 @@ const rows = computed<Regulation[]>(() => {
   const f = filter.value;
   return store.regulations
     .filter((r) => {
+      if (!matchYear(r)) return false;
       if (f && (r.category || "") !== f) return false;
       if (kw) {
         const hay = `${r.title || ""} ${r.docNo || ""} ${r.summary || ""}`.toLowerCase();

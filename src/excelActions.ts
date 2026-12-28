@@ -1,6 +1,6 @@
 import { message, open, save } from "@tauri-apps/plugin-dialog";
 import { api } from "./api";
-import { ui } from "./store";
+import { store, ui } from "./store";
 import type { TableKey } from "./types";
 import { errText, timestampForFile } from "./utils";
 
@@ -42,7 +42,7 @@ export async function exportExcel(kind: TableKey): Promise<void> {
       filters: [{ name: "Excel 工作簿", extensions: ["xlsx"] }],
     });
     if (!target) return;
-    const res = await api.exportExcel(kind, target);
+    const res = await api.exportExcel(kind, target, store.currentYear || null);
     await message(`${res.summary}\n\n保存位置：${res.path}`, {
       title: "导出成功",
       kind: "info",

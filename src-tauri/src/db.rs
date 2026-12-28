@@ -1,5 +1,5 @@
 use crate::models::*;
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
@@ -124,6 +124,97 @@ fn migrate(conn: &Connection) -> Result<(), String> {
         conn.execute_batch("PRAGMA user_version = 3;")
             .map_err(|e| format!("写入数据库版本失败：{e}"))?;
     }
+    if version < 4 {
+        // v4：四类数据增加「年度」；审计计划增加「所属公司级计划」关联
+        for sql in [
+            "ALTER TABLE projects ADD COLUMN year TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE issues ADD COLUMN year TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE plans ADD COLUMN year TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE regulations ADD COLUMN year TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE plans ADD COLUMN parent_id INTEGER",
+        ] {
+            conn.execute_batch(sql)
+                .map_err(|e| format!("升级数据表失败：{e}"))?;
+        }
+        backfill_years(conn)?;
+        conn.execute_batch("PRAGMA user_version = 4;")
+            .map_err(|e| format!("写入数据库版本失败：{e}"))?;
+    }
+    Ok(())
+}
+
+/// 从文本中提取 4 位年份（1900–2099），用于按日期字段推断「年度」
+pub fn year_of(v: &str) -> String {
+    let bytes = v.as_bytes();
+    let is_digit = |b: u8| b.is_ascii_digit();
+    let mut i = 0;
+    while i + 3 < bytes.len() {
+        if is_digit(bytes[i])
+            && is_digit(bytes[i + 1])
+            && is_digit(bytes[i + 2])
+            && is_digit(bytes[i + 3])
+        {
+            if let Some(s) = v.get(i..i + 4) {
+                if s.starts_with("19") || s.starts_with("20") {
+                    return s.to_string();
+                }
+            }
+            while i < bytes.len() && is_digit(bytes[i]) {
+                i += 1;
+            }
+            continue;
+        }
+        i += 1;
+    }
+    String::new()
+}
+
+/// 旧数据兼容：按各表日期字段优先级回填为空的「年度」
+pub fn backfill_years(conn: &Connection) -> Result<(), String> {
+    let tables: [(&str, &[&str]); 4] = [
+        ("projects", &["report_date", "submit_date", "decision_date", "handover_date"]),
+        ("issues", &["found_date", "due_date", "close_date"]),
+        ("plans", &["start_date", "end_date"]),
+        ("regulations", &["updated_date"]),
+    ];
+    for (table, date_cols) in tables {
+        let cols_sql = date_cols.join(", ");
+        let select_sql = format!("SELECT id, {cols_sql} FROM {table} WHERE year = '' OR year IS NULL");
+        let rows: Vec<(i64, Vec<String>)> = {
+            let mut stmt = conn
+                .prepare(&select_sql)
+                .map_err(|e| format!("回填年度失败：{e}"))?;
+            let mapped = stmt
+                .query_map([], |r| {
+                    let id: i64 = r.get(0)?;
+                    let mut vals = Vec::with_capacity(date_cols.len());
+                    for idx in 0..date_cols.len() {
+                        vals.push(r.get::<_, String>(idx + 1)?);
+                    }
+                    Ok((id, vals))
+                })
+                .map_err(|e| format!("回填年度失败：{e}"))?;
+            let mut out = Vec::new();
+            for row in mapped {
+                out.push(row.map_err(e2s)?);
+            }
+            out
+        };
+        for (id, vals) in rows {
+            let year = vals
+                .iter()
+                .map(|v| year_of(v))
+                .find(|y| !y.is_empty())
+                .unwrap_or_default();
+            if !year.is_empty() {
+                conn.execute(
+                    &format!("UPDATE {table} SET year = ?1 WHERE id = ?2"),
+                    params![year, id],
+                )
+                .map_err(|e| format!("回填年度失败：{e}"))?;
+            }
+        }
+    }
     Ok(())
 }
 
@@ -148,7 +239,7 @@ fn load_projects(conn: &Connection) -> Result<Vec<Project>, String> {
             "SELECT id, seq, name, report_no, business_mode, audit_type, status, audited, manager, accountant, chief,
                     plan_id, contract_amount, settlement_amount, mgmt_fee_rate, mgmt_fee_payable, salary_payable,
                     paid_total, book_profit, profit_loss, risk_deposit_payable, risk_deposit_paid,
-                    handover_date, report_date, submit_date, decision_date, remark
+                    handover_date, report_date, submit_date, decision_date, remark, year
              FROM projects ORDER BY id ASC",
         )
         .map_err(e2s)?;
@@ -156,6 +247,7 @@ fn load_projects(conn: &Connection) -> Result<Vec<Project>, String> {
         .query_map([], |r| {
             Ok(Project {
                 id: r.get("id")?,
+                year: r.get("year")?,
                 seq: r.get("seq")?,
                 name: r.get("name")?,
                 report_no: r.get("report_no")?,
@@ -195,7 +287,7 @@ fn load_projects(conn: &Connection) -> Result<Vec<Project>, String> {
 fn load_issues(conn: &Connection) -> Result<Vec<Issue>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT id, description, category, unit, status, found_date, due_date, close_date, remark
+            "SELECT id, description, category, unit, status, found_date, due_date, close_date, remark, year
              FROM issues ORDER BY id ASC",
         )
         .map_err(e2s)?;
@@ -203,6 +295,7 @@ fn load_issues(conn: &Connection) -> Result<Vec<Issue>, String> {
         .query_map([], |r| {
             Ok(Issue {
                 id: r.get("id")?,
+                year: r.get("year")?,
                 description: r.get("description")?,
                 category: r.get("category")?,
                 unit: r.get("unit")?,
@@ -224,7 +317,7 @@ fn load_issues(conn: &Connection) -> Result<Vec<Issue>, String> {
 fn load_plans(conn: &Connection) -> Result<Vec<Plan>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT id, name, plan_level, audit_type, audited_unit, owner, start_date, end_date, status, remark
+            "SELECT id, name, plan_level, audit_type, audited_unit, owner, start_date, end_date, status, remark, year, parent_id
              FROM plans ORDER BY id ASC",
         )
         .map_err(e2s)?;
@@ -232,8 +325,10 @@ fn load_plans(conn: &Connection) -> Result<Vec<Plan>, String> {
         .query_map([], |r| {
             Ok(Plan {
                 id: r.get("id")?,
+                year: r.get("year")?,
                 name: r.get("name")?,
                 level: r.get("plan_level")?,
+                parent_id: r.get("parent_id")?,
                 audit_type: r.get("audit_type")?,
                 audited_unit: r.get("audited_unit")?,
                 owner: r.get("owner")?,
@@ -254,7 +349,7 @@ fn load_plans(conn: &Connection) -> Result<Vec<Plan>, String> {
 fn load_regulations(conn: &Connection) -> Result<Vec<Regulation>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT id, title, category, doc_no, summary, url, updated_date
+            "SELECT id, title, category, doc_no, summary, url, updated_date, year
              FROM regulations ORDER BY id ASC",
         )
         .map_err(e2s)?;
@@ -262,6 +357,7 @@ fn load_regulations(conn: &Connection) -> Result<Vec<Regulation>, String> {
         .query_map([], |r| {
             Ok(Regulation {
                 id: r.get("id")?,
+                year: r.get("year")?,
                 title: r.get("title")?,
                 category: r.get("category")?,
                 doc_no: r.get("doc_no")?,
@@ -285,8 +381,8 @@ pub fn insert_project(conn: &Connection, p: &Project) -> Result<i64, String> {
         "INSERT INTO projects (seq, name, report_no, business_mode, audit_type, status, audited, manager, accountant,
             chief, plan_id, contract_amount, settlement_amount, mgmt_fee_rate, mgmt_fee_payable, salary_payable,
             paid_total, book_profit, profit_loss, risk_deposit_payable, risk_deposit_paid, handover_date,
-            report_date, submit_date, decision_date, remark)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26)",
+            report_date, submit_date, decision_date, remark, year)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27)",
         params![
             p.seq,
             p.name,
@@ -314,6 +410,7 @@ pub fn insert_project(conn: &Connection, p: &Project) -> Result<i64, String> {
             p.submit_date,
             p.decision_date,
             p.remark,
+            p.year,
         ],
     )
     .map_err(|e| format!("保存项目失败：{e}"))?;
@@ -326,8 +423,8 @@ pub fn update_project(conn: &Connection, p: &Project) -> Result<(), String> {
             manager=?8, accountant=?9, chief=?10, plan_id=?11, contract_amount=?12, settlement_amount=?13,
             mgmt_fee_rate=?14, mgmt_fee_payable=?15, salary_payable=?16, paid_total=?17, book_profit=?18,
             profit_loss=?19, risk_deposit_payable=?20, risk_deposit_paid=?21, handover_date=?22, report_date=?23,
-            submit_date=?24, decision_date=?25, remark=?26, updated_at=datetime('now','localtime')
-         WHERE id=?27",
+            submit_date=?24, decision_date=?25, remark=?26, year=?27, updated_at=datetime('now','localtime')
+         WHERE id=?28",
         params![
             p.seq,
             p.name,
@@ -355,6 +452,7 @@ pub fn update_project(conn: &Connection, p: &Project) -> Result<(), String> {
             p.submit_date,
             p.decision_date,
             p.remark,
+            p.year,
             p.id,
         ],
     )
@@ -366,28 +464,8 @@ pub fn update_project(conn: &Connection, p: &Project) -> Result<(), String> {
 
 pub fn insert_issue(conn: &Connection, i: &Issue) -> Result<i64, String> {
     conn.execute(
-        "INSERT INTO issues (description, category, unit, status, found_date, due_date, close_date, remark)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
-        params![
-            i.description,
-            i.category,
-            i.unit,
-            i.status,
-            i.found_date,
-            i.due_date,
-            i.close_date,
-            i.remark
-        ],
-    )
-    .map_err(|e| format!("保存问题失败：{e}"))?;
-    Ok(conn.last_insert_rowid())
-}
-
-pub fn update_issue(conn: &Connection, i: &Issue) -> Result<(), String> {
-    conn.execute(
-        "UPDATE issues SET description=?1, category=?2, unit=?3, status=?4, found_date=?5, due_date=?6,
-            close_date=?7, remark=?8, updated_at=datetime('now','localtime')
-         WHERE id=?9",
+        "INSERT INTO issues (description, category, unit, status, found_date, due_date, close_date, remark, year)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
         params![
             i.description,
             i.category,
@@ -397,6 +475,28 @@ pub fn update_issue(conn: &Connection, i: &Issue) -> Result<(), String> {
             i.due_date,
             i.close_date,
             i.remark,
+            i.year
+        ],
+    )
+    .map_err(|e| format!("保存问题失败：{e}"))?;
+    Ok(conn.last_insert_rowid())
+}
+
+pub fn update_issue(conn: &Connection, i: &Issue) -> Result<(), String> {
+    conn.execute(
+        "UPDATE issues SET description=?1, category=?2, unit=?3, status=?4, found_date=?5, due_date=?6,
+            close_date=?7, remark=?8, year=?9, updated_at=datetime('now','localtime')
+         WHERE id=?10",
+        params![
+            i.description,
+            i.category,
+            i.unit,
+            i.status,
+            i.found_date,
+            i.due_date,
+            i.close_date,
+            i.remark,
+            i.year,
             i.id
         ],
     )
@@ -408,29 +508,8 @@ pub fn update_issue(conn: &Connection, i: &Issue) -> Result<(), String> {
 
 pub fn insert_plan(conn: &Connection, p: &Plan) -> Result<i64, String> {
     conn.execute(
-        "INSERT INTO plans (name, plan_level, audit_type, audited_unit, owner, start_date, end_date, status, remark)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
-        params![
-            p.name,
-            p.level,
-            p.audit_type,
-            p.audited_unit,
-            p.owner,
-            p.start_date,
-            p.end_date,
-            p.status,
-            p.remark
-        ],
-    )
-    .map_err(|e| format!("保存计划失败：{e}"))?;
-    Ok(conn.last_insert_rowid())
-}
-
-pub fn update_plan(conn: &Connection, p: &Plan) -> Result<(), String> {
-    conn.execute(
-        "UPDATE plans SET name=?1, plan_level=?2, audit_type=?3, audited_unit=?4, owner=?5, start_date=?6,
-            end_date=?7, status=?8, remark=?9, updated_at=datetime('now','localtime')
-         WHERE id=?10",
+        "INSERT INTO plans (name, plan_level, audit_type, audited_unit, owner, start_date, end_date, status, remark, year, parent_id)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
         params![
             p.name,
             p.level,
@@ -441,6 +520,31 @@ pub fn update_plan(conn: &Connection, p: &Plan) -> Result<(), String> {
             p.end_date,
             p.status,
             p.remark,
+            p.year,
+            p.parent_id
+        ],
+    )
+    .map_err(|e| format!("保存计划失败：{e}"))?;
+    Ok(conn.last_insert_rowid())
+}
+
+pub fn update_plan(conn: &Connection, p: &Plan) -> Result<(), String> {
+    conn.execute(
+        "UPDATE plans SET name=?1, plan_level=?2, audit_type=?3, audited_unit=?4, owner=?5, start_date=?6,
+            end_date=?7, status=?8, remark=?9, year=?10, parent_id=?11, updated_at=datetime('now','localtime')
+         WHERE id=?12",
+        params![
+            p.name,
+            p.level,
+            p.audit_type,
+            p.audited_unit,
+            p.owner,
+            p.start_date,
+            p.end_date,
+            p.status,
+            p.remark,
+            p.year,
+            p.parent_id,
             p.id
         ],
     )
@@ -452,15 +556,16 @@ pub fn update_plan(conn: &Connection, p: &Plan) -> Result<(), String> {
 
 pub fn insert_regulation(conn: &Connection, r: &Regulation) -> Result<i64, String> {
     conn.execute(
-        "INSERT INTO regulations (title, category, doc_no, summary, url, updated_date)
-         VALUES (?1,?2,?3,?4,?5,?6)",
+        "INSERT INTO regulations (title, category, doc_no, summary, url, updated_date, year)
+         VALUES (?1,?2,?3,?4,?5,?6,?7)",
         params![
             r.title,
             r.category,
             r.doc_no,
             r.summary,
             r.url,
-            r.updated_date
+            r.updated_date,
+            r.year
         ],
     )
     .map_err(|e| format!("保存法规失败：{e}"))?;
@@ -470,9 +575,9 @@ pub fn insert_regulation(conn: &Connection, r: &Regulation) -> Result<i64, Strin
 pub fn update_regulation(conn: &Connection, r: &Regulation) -> Result<(), String> {
     conn.execute(
         "UPDATE regulations SET title=?1, category=?2, doc_no=?3, summary=?4, url=?5, updated_date=?6,
-            updated_at=datetime('now','localtime')
-         WHERE id=?7",
-        params![r.title, r.category, r.doc_no, r.summary, r.url, r.updated_date, r.id],
+            year=?7, updated_at=datetime('now','localtime')
+         WHERE id=?8",
+        params![r.title, r.category, r.doc_no, r.summary, r.url, r.updated_date, r.year, r.id],
     )
     .map_err(|e| format!("更新法规失败：{e}"))?;
     Ok(())
@@ -491,6 +596,50 @@ fn mark_plans_completed_impl(conn: &Connection) -> Result<(), String> {
             HAVING SUM(CASE WHEN status <> '已完成' THEN 1 ELSE 0 END) = 0
          )",
         [],
+    )
+    .map_err(|e| format!("同步计划状态失败：{e}"))?;
+    // 子计划随项目完成而完成后，继续向上联动其所属公司级计划
+    let parent_ids: Vec<i64> = {
+        let mut stmt = conn
+            .prepare("SELECT DISTINCT parent_id FROM plans WHERE parent_id IS NOT NULL")
+            .map_err(|e| format!("同步计划状态失败：{e}"))?;
+        let rows = stmt
+            .query_map([], |r| r.get::<_, i64>(0))
+            .map_err(|e| format!("同步计划状态失败：{e}"))?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(e2s)?);
+        }
+        out
+    };
+    for pid in parent_ids {
+        sync_plan_parent_impl(conn, pid)?;
+    }
+    Ok(())
+}
+
+/// 计划包含联动：公司级计划下关联的集团级计划全部完成时，自动把公司级计划置为已完成
+fn sync_plan_parent_impl(conn: &Connection, parent_id: i64) -> Result<(), String> {
+    let statuses: Vec<String> = {
+        let mut stmt = conn
+            .prepare("SELECT status FROM plans WHERE parent_id = ?1")
+            .map_err(|e| format!("同步计划状态失败：{e}"))?;
+        let rows = stmt
+            .query_map(params![parent_id], |r| r.get::<_, String>(0))
+            .map_err(|e| format!("同步计划状态失败：{e}"))?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(e2s)?);
+        }
+        out
+    };
+    if statuses.is_empty() || !statuses.iter().all(|s| s == "已完成") {
+        return Ok(());
+    }
+    conn.execute(
+        "UPDATE plans SET status='已完成', updated_at=datetime('now','localtime')
+         WHERE id=?1 AND status <> '已完成'",
+        params![parent_id],
     )
     .map_err(|e| format!("同步计划状态失败：{e}"))?;
     Ok(())
@@ -533,6 +682,10 @@ pub fn save_plan(conn: &mut Connection, p: &Plan) -> Result<i64, String> {
     } else {
         insert_plan(&tx, p)?
     };
+    // 计划包含联动：保存后检查其所属公司级计划是否可由子计划状态自动完成
+    if let Some(parent_id) = p.parent_id {
+        sync_plan_parent_impl(&tx, parent_id)?;
+    }
     tx.commit().map_err(e2s)?;
     Ok(id)
 }
@@ -560,13 +713,29 @@ pub fn delete_record(conn: &mut Connection, table: &str, id: i64) -> Result<(), 
         _ => return Err(format!("未知的数据类型：{table}")),
     };
     let tx = conn.transaction().map_err(e2s)?;
-    // 删除计划时同时解除项目关联，避免项目残留指向已删除计划的 plan_id
+    let mut parent_id: Option<i64> = None;
+    // 删除计划时解除项目关联与子计划关联，避免残留指向已删除计划的关联字段
     if table == "plans" {
+        parent_id = tx
+            .query_row(
+                "SELECT parent_id FROM plans WHERE id = ?1",
+                params![id],
+                |r| r.get::<_, Option<i64>>(0),
+            )
+            .optional()
+            .map_err(|e| format!("读取计划关联失败：{e}"))?
+            .flatten();
         tx.execute("UPDATE projects SET plan_id = NULL WHERE plan_id = ?1", params![id])
             .map_err(|e| format!("解除项目关联失败：{e}"))?;
+        tx.execute("UPDATE plans SET parent_id = NULL WHERE parent_id = ?1", params![id])
+            .map_err(|e| format!("解除计划关联失败：{e}"))?;
     }
     tx.execute(sql, params![id])
         .map_err(|e| format!("删除失败：{e}"))?;
+    // 删除子计划后，所属公司级计划若剩余子计划全部完成则自动完成
+    if let Some(pid) = parent_id {
+        sync_plan_parent_impl(&tx, pid)?;
+    }
     tx.commit().map_err(e2s)?;
     Ok(())
 }
@@ -591,6 +760,21 @@ pub fn close_project(conn: &mut Connection, id: i64) -> Result<(), String> {
     )
     .map_err(|e| format!("标记完成失败：{e}"))?;
     mark_plans_completed_impl(&tx)?;
+    tx.commit().map_err(e2s)?;
+    Ok(())
+}
+
+/// 批量销号：所选问题一次性置为「已销号」，销号日期记为当天
+pub fn close_issues(conn: &mut Connection, ids: &[i64]) -> Result<(), String> {
+    let tx = conn.transaction().map_err(e2s)?;
+    for id in ids {
+        tx.execute(
+            "UPDATE issues SET status='已销号', close_date=date('now','localtime'),
+                updated_at=datetime('now','localtime') WHERE id=?1",
+            params![id],
+        )
+        .map_err(|e| format!("销号失败：{e}"))?;
+    }
     tx.commit().map_err(e2s)?;
     Ok(())
 }

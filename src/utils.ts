@@ -84,6 +84,24 @@ export function statusClass(s: string): string {
   return map[s] || "pill-gray";
 }
 
+/** 解析比例文本：支持 "10%"、"10"（大于 1 视为百分数）、"0.1" */
+export function parsePct(raw: string): number | null {
+  if (!raw) return null;
+  const m = String(raw).match(/(\d+(?:\.\d+)?)\s*%/);
+  if (m) return parseFloat(m[1]) / 100;
+  const n = parseFloat(raw);
+  if (!Number.isNaN(n)) return n > 1 ? n / 100 : n;
+  return null;
+}
+
+/** 宽松解析金额（元）文本为分；空或不合法返回 null */
+export function parseYuanCents(raw: string): number | null {
+  const s = String(raw ?? "").replace(/[¥￥,，\s元]/g, "").trim();
+  if (!s) return null;
+  const v = Number(s);
+  return Number.isFinite(v) ? Math.round(v * 100) : null;
+}
+
 export function timestampForFile(d = new Date()): string {
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`;

@@ -24,10 +24,11 @@ export const api = {
 
   deleteRecord: (table: TableKey, id: number) => invoke<void>("delete_record", { table, id }),
   closeIssue: (id: number) => invoke<void>("close_issue", { id }),
+  closeIssues: (ids: number[]) => invoke<void>("close_issues", { ids }),
   closeProject: (id: number) => invoke<void>("close_project", { id }),
 
-  exportExcel: (kind: TableKey, path: string) =>
-    invoke<ExportResult>("export_excel", { kind, path }),
+  exportExcel: (kind: TableKey, path: string, year: string | null = null) =>
+    invoke<ExportResult>("export_excel", { kind, path, year }),
   exportTemplate: (kind: TableKey, path: string) =>
     invoke<void>("export_template", { kind, path }),
   importPreview: (kind: TableKey, path: string) =>

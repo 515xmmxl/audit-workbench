@@ -1,21 +1,28 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#2e6da4"/>
-      <stop offset="1" stop-color="#16395b"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.203" stop-color="#ffffff"/>
+      <stop offset="0.984" stop-color="#0c3a6a"/>
+      <stop offset="1" stop-color="#0c3a6a"/>
     </linearGradient>
   </defs>
-  <rect x="64" y="64" width="896" height="896" rx="200" fill="url(#bg)"/>
-  <!-- 文档 -->
-  <rect x="300" y="228" width="424" height="540" rx="48" fill="#ffffff"/>
-  <rect x="300" y="228" width="424" height="96" rx="48" fill="#dbe8f5"/>
-  <rect x="300" y="276" width="424" height="48" fill="#dbe8f5"/>
-  <!-- 文档条目 -->
-  <rect x="356" y="392" width="220" height="34" rx="17" fill="#9db7d4"/>
-  <rect x="356" y="466" width="312" height="34" rx="17" fill="#c7d7ea"/>
-  <rect x="356" y="540" width="280" height="34" rx="17" fill="#c7d7ea"/>
-  <rect x="356" y="614" width="150" height="34" rx="17" fill="#c7d7ea"/>
-  <!-- 对勾徽章 -->
-  <circle cx="700" cy="704" r="150" fill="#1e8e3e" stroke="#ffffff" stroke-width="32"/>
-  <path d="M622 706 L680 764 L782 652" fill="none" stroke="#ffffff" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- 圆角方形渐变背景 -->
+  <rect x="0" y="0" width="256" height="256" rx="54" fill="url(#bg)"/>
+  <!-- 盾牌 -->
+  <path d="M71 41H184V137L128 190L71 137Z" fill="#ffffff" stroke="#0b3a6a" stroke-width="3" stroke-linejoin="miter"/>
+  <!-- 放大镜 -->
+  <circle cx="127.5" cy="108" r="37.5" fill="#c0dcf3" stroke="#0b3a6a" stroke-width="6"/>
+  <path d="M104.5 89A28.5 28.5 0 0 1 115 82.5" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round"/>
+  <line x1="152" y1="132.5" x2="191" y2="171.5" stroke="#0b3a6a" stroke-width="5.8" stroke-linecap="round"/>
+  <!-- 浪花 -->
+  <g fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M-2 205C18 198 38 188 56 188C76 188 90 201 110 208C132 215 150 220 175 219C198 218 222 214 242 207C250 204 256 202 260 200" stroke-width="9"/>
+    <path d="M79 176C81 183 79 188 76 192" stroke-width="6"/>
+    <path d="M177 176C175 185 183 193 180 200C178 205 173 207 170 212" stroke-width="6"/>
+  </g>
+  <g fill="none" stroke="#a0cdf0" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M-4 232C30 244 68 236 104 238C145 240 178 230 210 228C228 227 244 232 260 238" stroke-width="4"/>
+    <path d="M20 246C60 240 100 250 140 246C180 242 214 232 260 244" stroke-width="4"/>
+  </g>
 </svg>

@@ -16,6 +16,8 @@ pub struct Project {
     #[serde(default)]
     pub id: i64,
     #[serde(default)]
+    pub year: String,
+    #[serde(default)]
     pub seq: String,
     #[serde(default)]
     pub name: String,
@@ -75,6 +77,8 @@ pub struct Issue {
     #[serde(default)]
     pub id: i64,
     #[serde(default)]
+    pub year: String,
+    #[serde(default)]
     pub description: String,
     #[serde(default)]
     pub category: String,
@@ -98,9 +102,13 @@ pub struct Plan {
     #[serde(default)]
     pub id: i64,
     #[serde(default)]
+    pub year: String,
+    #[serde(default)]
     pub name: String,
     #[serde(default)]
     pub level: String,
+    #[serde(default)]
+    pub parent_id: Option<i64>,
     #[serde(default)]
     pub audit_type: String,
     #[serde(default)]
@@ -122,6 +130,8 @@ pub struct Plan {
 pub struct Regulation {
     #[serde(default)]
     pub id: i64,
+    #[serde(default)]
+    pub year: String,
     #[serde(default)]
     pub title: String,
     #[serde(default)]

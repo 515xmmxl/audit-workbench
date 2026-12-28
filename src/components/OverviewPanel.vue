@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { issueStats, projectStats } from "../store";
+import { issueStats, planStats, projectStats } from "../store";
 import TodayPanel from "./TodayPanel.vue";
 
 const CIRC = 2 * Math.PI * 50;
@@ -8,6 +8,15 @@ const CIRC = 2 * Math.PI * 50;
 const ringOffset = computed(() => (CIRC * (1 - issueStats.value.rate / 100)).toFixed(2));
 const ringColor = computed(() =>
   issueStats.value.rate >= 80 ? "#1e8e3e" : issueStats.value.rate >= 40 ? "#f0a35e" : "#d93025",
+);
+
+const planRate = computed(() => {
+  const pl = planStats.value;
+  return pl.total ? Math.round((pl.done / pl.total) * 100) : 0;
+});
+const planRingOffset = computed(() => (CIRC * (1 - planRate.value / 100)).toFixed(2));
+const planRingColor = computed(() =>
+  planRate.value >= 80 ? "#1e8e3e" : planRate.value >= 40 ? "#f0a35e" : "#d93025",
 );
 
 const projPalette = ["#2e6da4", "#6c8ec7", "#f0a35e", "#6b4f9c", "#1e8e3e", "#9aa3b2"];
@@ -89,6 +98,45 @@ const catBars = computed(() => {
           <div>
             <div class="num green" style="font-size: 30px">{{ issueStats.rate }}%</div>
             <div style="color: var(--text-sub); font-size: 13px">已销号 / 全部问题</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="sec-title">计划完成率</div>
+        <div class="ring-wrap">
+          <svg aria-hidden="true" height="120" viewBox="0 0 120 120" width="120">
+            <circle cx="60" cy="60" fill="none" r="50" stroke="#eef1f5" stroke-width="13" />
+            <circle
+              cx="60"
+              cy="60"
+              fill="none"
+              r="50"
+              :stroke="planRingColor"
+              :stroke-dasharray="CIRC.toFixed(2)"
+              :stroke-dashoffset="planRingOffset"
+              stroke-linecap="round"
+              stroke-width="13"
+              transform="rotate(-90 60 60)"
+            />
+            <text
+              fill="#1f2937"
+              font-size="24"
+              font-weight="700"
+              text-anchor="middle"
+              x="60"
+              y="64"
+            >
+              {{ planRate }}%
+            </text>
+          </svg>
+          <div>
+            <div class="num blue" style="font-size: 30px">{{ planRate }}%</div>
+            <div style="color: var(--text-sub); font-size: 13px">已完成 / 全部计划</div>
+            <div style="color: var(--text-sub); font-size: 12px; margin-top: 4px">
+              集团级 {{ planStats.doneGroup }}/{{ planStats.group }} · 公司级
+              {{ planStats.doneCompany }}/{{ planStats.company }}
+            </div>
           </div>
         </div>
       </div>

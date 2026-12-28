@@ -74,6 +74,12 @@ pub fn close_project(state: State<'_, AppState>, id: i64) -> Result<(), String> 
     db::close_project(&mut conn, id)
 }
 
+#[tauri::command]
+pub fn close_issues(state: State<'_, AppState>, ids: Vec<i64>) -> Result<(), String> {
+    let mut conn = lock_db(&state)?;
+    db::close_issues(&mut conn, &ids)
+}
+
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportResult {
@@ -86,17 +92,25 @@ pub fn export_excel(
     state: State<'_, AppState>,
     kind: String,
     path: String,
+    year: Option<String>,
 ) -> Result<ExportResult, String> {
     let k = excel::Kind::from_key(&kind)?;
     let conn = lock_db(&state)?;
     let data = db::load_all(&conn)?;
     let options = crate::options::load_all(&conn)?;
     let groups = options.get(k.group_key()).cloned().unwrap_or_default();
-    let summary = excel::export_workbook(k, &data, &path, &groups)?;
+    let year = year
+        .map(|y| y.trim().to_string())
+        .filter(|y| !y.is_empty());
+    let summary = excel::export_workbook(k, &data, &path, &groups, year.as_deref())?;
+    let prefix = match &year {
+        Some(y) => format!("已导出 {y} 年 "),
+        None => "已导出 ".to_string(),
+    };
     Ok(ExportResult {
         path,
         summary: format!(
-            "已导出 {} 条{}，共 {} 个工作表",
+            "{prefix}{} 条{}，共 {} 个工作表",
             summary.count, summary.label, summary.sheets
         ),
     })

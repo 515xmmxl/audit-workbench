@@ -62,6 +62,7 @@ pub fn run() {
             commands::save_regulation,
             commands::delete_record,
             commands::close_issue,
+            commands::close_issues,
             commands::close_project,
             commands::export_excel,
             commands::export_template,

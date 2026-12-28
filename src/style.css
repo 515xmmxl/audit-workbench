@@ -71,6 +71,10 @@ a{color:var(--primary-light)}
 .side-link:hover{background:#f2f5f9;color:var(--text)}
 .side-link.active{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600;box-shadow:0 4px 12px rgba(31,78,121,.28)}
 .content{flex:1;min-width:0}
+.year-bar{display:flex;align-items:center;gap:12px;margin-bottom:14px;padding:10px 16px;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+.year-bar .year-label{font-weight:600;color:var(--text);font-size:14px;white-space:nowrap}
+.year-bar select{padding:7px 12px;border:1px solid #d4d9e2;border-radius:8px;font-size:15px;background:#fff;color:var(--text);cursor:pointer}
+.year-bar .year-tip{font-size:12.5px;color:var(--text-faint);margin-left:auto}
 .local-hint{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--text-sub);background:var(--blue-bg);border:1px solid #d6e4f2;border-radius:8px;padding:8px 12px;margin-bottom:12px}
 .local-hint svg{flex:none}
 .plan-tabs{display:flex;gap:4px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:4px;margin-bottom:14px;box-shadow:var(--shadow);width:max-content;max-width:100%}
@@ -107,6 +111,9 @@ a{color:var(--primary-light)}
 .rec-list{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .rec-card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:16px 18px;display:flex;flex-direction:column;gap:10px;transition:box-shadow .15s,border-color .15s}
 .rec-card:hover{box-shadow:0 6px 18px rgba(16,24,40,.10);border-color:#d6e0ec}
+.rec-card.checked{border-color:var(--primary-light);box-shadow:0 0 0 2px rgba(46,109,164,.15)}
+.rec-check-wrap{display:flex;align-items:flex-start;gap:8px;min-width:0;cursor:pointer}
+.rec-check{width:18px;height:18px;flex:none;margin-top:2px;accent-color:var(--primary);cursor:pointer}
 .rec-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
 .rec-title{font-size:15.5px;font-weight:600;line-height:1.45;word-break:break-all;color:var(--text)}
 .rec-meta{font-size:13px;color:var(--text);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 16px;line-height:1.6}

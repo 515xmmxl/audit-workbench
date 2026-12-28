@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted } from "vue";
+import { onMounted, watchEffect } from "vue";
 import { message } from "@tauri-apps/plugin-dialog";
 import TopBar from "./components/TopBar.vue";
 import OverviewPanel from "./components/OverviewPanel.vue";
@@ -11,7 +11,7 @@ import RecordModal from "./components/RecordModal.vue";
 import ImportDialog from "./components/ImportDialog.vue";
 import DataDialog from "./components/DataDialog.vue";
 import OptionsDialog from "./components/OptionsDialog.vue";
-import { reload, store } from "./store";
+import { reload, store, years } from "./store";
 import { errText } from "./utils";
 
 const tabs = [
@@ -21,6 +21,17 @@ const tabs = [
   { key: "issues", label: "问题整改" },
   { key: "regulations", label: "法规制度" },
 ] as const;
+
+function onYearChange(e: Event) {
+  store.currentYear = (e.target as HTMLSelectElement).value;
+}
+
+// 当前年度已不在数据中时回落到「全部年度」
+watchEffect(() => {
+  if (store.currentYear && !years.value.includes(store.currentYear)) {
+    store.currentYear = "";
+  }
+});
 
 onMounted(async () => {
   try {
@@ -86,6 +97,14 @@ onMounted(async () => {
         </nav>
       </aside>
       <main class="content">
+        <div class="year-bar">
+          <span class="year-label">当前年度</span>
+          <select :value="store.currentYear" @change="onYearChange">
+            <option value="">全部年度</option>
+            <option v-for="y in years" :key="y" :value="y">{{ y }}年</option>
+          </select>
+          <span class="year-tip">切换后，各模块与总览只显示该年度的数据</span>
+        </div>
         <OverviewPanel v-show="store.activeTab === 'overview'" />
         <PlansPanel v-show="store.activeTab === 'plans'" />
         <ProjectsPanel v-show="store.activeTab === 'projects'" />

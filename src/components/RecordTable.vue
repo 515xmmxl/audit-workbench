@@ -214,6 +214,25 @@ function toggleExpand(id: number): void {
   else expanded.value.push(id);
 }
 
+/** 当前页是否已全部展开 / 是否有展开行，用于批量展开按钮的禁用态 */
+const pageAllExpanded = computed(
+  () => pageRows.value.length > 0 && pageRows.value.every((r) => expanded.value.includes(r.id)),
+);
+const pageAnyExpanded = computed(() => pageRows.value.some((r) => expanded.value.includes(r.id)));
+
+/** 一键展开当前页所有行的详情 */
+function expandPageAll(): void {
+  const set = new Set(expanded.value);
+  for (const row of pageRows.value) set.add(row.id);
+  expanded.value = [...set];
+}
+
+/** 一键收起当前页所有行的详情（保留其他页的展开状态） */
+function collapsePageAll(): void {
+  const ids = new Set(pageRows.value.map((r) => r.id));
+  expanded.value = expanded.value.filter((id) => !ids.has(id));
+}
+
 function onRowClick(e: MouseEvent, row: TableRow): void {
   if (!props.expandable) return;
   const target = e.target as HTMLElement;
@@ -299,34 +318,62 @@ onBeforeUnmount(() => document.removeEventListener("click", onDocClick));
   <div class="table-card">
     <div class="table-topbar">
       <div class="table-total">共 <b>{{ total }}</b> 条</div>
-      <div class="col-picker">
-        <button class="btn btn-ghost btn-sm" type="button" @click.stop="pickerOpen = !pickerOpen">
-          <svg fill="none" height="14" viewBox="0 0 24 24" width="14">
-            <path d="M4 7h9M19 7h1M4 17h5M15 17h5" stroke="currentColor" stroke-linecap="round" stroke-width="1.8" />
-            <circle cx="15.5" cy="7" r="2.2" stroke="currentColor" stroke-width="1.8" />
-            <circle cx="11.5" cy="17" r="2.2" stroke="currentColor" stroke-width="1.8" />
-          </svg>
-          列展示
-        </button>
-        <div v-if="pickerOpen" class="col-picker-panel">
-          <div class="col-picker-head">
-            <span>列展示</span>
-            <button class="link-btn" type="button" @click="resetColumns">重置</button>
-          </div>
-          <label
-            v-for="col in columns"
-            :key="col.key"
-            class="col-picker-item"
-            :class="{ locked: col.locked }"
+      <div class="topbar-actions">
+        <template v-if="expandable">
+          <button
+            :disabled="pageAllExpanded"
+            class="btn btn-ghost btn-sm"
+            title="展开当前页所有行的详情"
+            type="button"
+            @click="expandPageAll"
           >
-            <input
-              :checked="isVisible(col.key)"
-              :disabled="col.locked"
-              type="checkbox"
-              @change="toggleColumn(col, $event)"
-            />
-            <span>{{ col.label }}</span>
-          </label>
+            <svg fill="none" height="14" viewBox="0 0 24 24" width="14">
+              <path d="M6 9l6 6 6-6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" />
+            </svg>
+            展开详情
+          </button>
+          <button
+            :disabled="!pageAnyExpanded"
+            class="btn btn-ghost btn-sm"
+            title="收起当前页所有行的详情"
+            type="button"
+            @click="collapsePageAll"
+          >
+            <svg fill="none" height="14" viewBox="0 0 24 24" width="14">
+              <path d="M6 15l6-6 6 6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" />
+            </svg>
+            收起详情
+          </button>
+        </template>
+        <div class="col-picker">
+          <button class="btn btn-ghost btn-sm" type="button" @click.stop="pickerOpen = !pickerOpen">
+            <svg fill="none" height="14" viewBox="0 0 24 24" width="14">
+              <path d="M4 7h9M19 7h1M4 17h5M15 17h5" stroke="currentColor" stroke-linecap="round" stroke-width="1.8" />
+              <circle cx="15.5" cy="7" r="2.2" stroke="currentColor" stroke-width="1.8" />
+              <circle cx="11.5" cy="17" r="2.2" stroke="currentColor" stroke-width="1.8" />
+            </svg>
+            列展示
+          </button>
+          <div v-if="pickerOpen" class="col-picker-panel">
+            <div class="col-picker-head">
+              <span>列展示</span>
+              <button class="link-btn" type="button" @click="resetColumns">重置</button>
+            </div>
+            <label
+              v-for="col in columns"
+              :key="col.key"
+              class="col-picker-item"
+              :class="{ locked: col.locked }"
+            >
+              <input
+                :checked="isVisible(col.key)"
+                :disabled="col.locked"
+                type="checkbox"
+                @change="toggleColumn(col, $event)"
+              />
+              <span>{{ col.label }}</span>
+            </label>
+          </div>
         </div>
       </div>
     </div>

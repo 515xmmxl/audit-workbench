@@ -95,6 +95,20 @@ pub fn issue_key(description: &str, unit: &str) -> String {
     format!("{}||{}", description.trim(), unit.trim())
 }
 
+/// 计划级别归一化：空值按「集团级」处理（与前端展示口径一致）
+pub fn normalize_plan_level(level: &str) -> &str {
+    if level.trim().is_empty() {
+        "集团级"
+    } else {
+        level.trim()
+    }
+}
+
+/// 口径：计划去重键 = 计划名称 + 计划级别（同级同名唯一，集团级与公司级可同名）
+pub fn plan_key(name: &str, level: &str) -> String {
+    format!("{}||{}", name.trim(), normalize_plan_level(level))
+}
+
 pub fn open(db_path: &Path) -> Result<Connection, String> {
     let conn = Connection::open(db_path).map_err(|e| format!("打开数据库失败：{e}"))?;
     conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;")
@@ -636,7 +650,12 @@ pub fn update_issue(conn: &Connection, i: &Issue) -> Result<(), String> {
 /* ---------------- 计划 ---------------- */
 
 pub fn insert_plan(conn: &Connection, p: &Plan) -> Result<i64, String> {
-    let seq_no = next_seq_no(conn, "plans")?;
+    // 序号优先沿用传入值（「同步为另一级别计划」保持原序号），未指定时自动接号
+    let seq_no = if p.seq_no > 0 {
+        p.seq_no
+    } else {
+        next_seq_no(conn, "plans")?
+    };
     conn.execute(
         "INSERT INTO plans (seq_no, name, plan_level, audit_type, audited_unit, owner, start_date, end_date, status, remark, year, parent_id)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
@@ -782,8 +801,31 @@ pub fn mark_plans_completed(conn: &Connection) -> Result<(), String> {
     mark_plans_completed_impl(conn)
 }
 
+/// 新增/编辑保存前的名称查重：同模块内除自身外不允许重名（编辑时由 id 排除自身）
+fn ensure_unique(
+    conn: &Connection,
+    check_sql: &str,
+    params: &[&dyn rusqlite::ToSql],
+    message: &str,
+) -> Result<(), String> {
+    let dup: bool = conn
+        .query_row(check_sql, params, |r| r.get(0))
+        .map_err(e2s)?;
+    if dup {
+        return Err(message.to_string());
+    }
+    Ok(())
+}
+
 pub fn save_project(conn: &mut Connection, p: &Project) -> Result<i64, String> {
     let tx = conn.transaction().map_err(e2s)?;
+    // 项目按名称查重（全表，不限年度）
+    ensure_unique(
+        &tx,
+        "SELECT EXISTS(SELECT 1 FROM projects WHERE TRIM(name) = TRIM(?1) AND id <> ?2)",
+        &[&p.name, &p.id],
+        &format!("已存在同名审计项目「{}」，请修改名称后再保存", p.name.trim()),
+    )?;
     let id = if p.id > 0 {
         update_project(&tx, p)?;
         p.id
@@ -797,6 +839,13 @@ pub fn save_project(conn: &mut Connection, p: &Project) -> Result<i64, String> {
 
 pub fn save_issue(conn: &mut Connection, i: &Issue) -> Result<i64, String> {
     let tx = conn.transaction().map_err(e2s)?;
+    // 问题按「问题描述 + 责任单位」查重，与导入去重口径一致
+    ensure_unique(
+        &tx,
+        "SELECT EXISTS(SELECT 1 FROM issues WHERE TRIM(description) = TRIM(?1) AND TRIM(unit) = TRIM(?2) AND id <> ?3)",
+        &[&i.description, &i.unit, &i.id],
+        "已存在「问题描述 + 责任单位」相同的整改问题，请核对后再保存",
+    )?;
     let id = if i.id > 0 {
         update_issue(&tx, i)?;
         i.id
@@ -809,6 +858,15 @@ pub fn save_issue(conn: &mut Connection, i: &Issue) -> Result<i64, String> {
 
 pub fn save_plan(conn: &mut Connection, p: &Plan) -> Result<i64, String> {
     let tx = conn.transaction().map_err(e2s)?;
+    // 计划按「同级别 + 名称」查重（不限年度，空级别按集团级处理，与 plan_key 口径一致）
+    let level = normalize_plan_level(&p.level);
+    ensure_unique(
+        &tx,
+        "SELECT EXISTS(SELECT 1 FROM plans WHERE TRIM(name) = TRIM(?1)
+            AND IFNULL(NULLIF(TRIM(plan_level), ''), '集团级') = ?2 AND id <> ?3)",
+        &[&p.name, &level, &p.id],
+        &format!("已存在同名{level}计划「{}」，请修改名称后再保存", p.name.trim()),
+    )?;
     let id = if p.id > 0 {
         update_plan(&tx, p)?;
         p.id
@@ -825,6 +883,13 @@ pub fn save_plan(conn: &mut Connection, p: &Plan) -> Result<i64, String> {
 
 pub fn save_regulation(conn: &mut Connection, r: &Regulation) -> Result<i64, String> {
     let tx = conn.transaction().map_err(e2s)?;
+    // 法规按标题查重（全表，不限年度）
+    ensure_unique(
+        &tx,
+        "SELECT EXISTS(SELECT 1 FROM regulations WHERE TRIM(title) = TRIM(?1) AND id <> ?2)",
+        &[&r.title, &r.id],
+        &format!("已存在同名法规制度「{}」，请修改标题后再保存", r.title.trim()),
+    )?;
     let id = if r.id > 0 {
         update_regulation(&tx, r)?;
         r.id
@@ -933,7 +998,7 @@ pub fn close_issues(conn: &mut Connection, ids: &[i64]) -> Result<(), String> {
 #[derive(Debug, Default)]
 pub struct ExistingKeys {
     pub project_names: HashSet<String>,
-    pub plan_names: HashSet<String>,
+    pub plan_keys: HashSet<String>,
     pub issue_keys: HashSet<String>,
     pub regulation_titles: HashSet<String>,
 }
@@ -947,10 +1012,18 @@ pub fn existing_keys(conn: &Connection) -> Result<ExistingKeys, String> {
         out.project_names.insert(row.map_err(e2s)?.trim().to_string());
     }
 
-    let mut stmt = conn.prepare("SELECT name FROM plans").map_err(e2s)?;
-    let rows = stmt.query_map([], |r| r.get::<_, String>(0)).map_err(e2s)?;
+    let mut stmt = conn.prepare("SELECT name, plan_level FROM plans").map_err(e2s)?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+            ))
+        })
+        .map_err(e2s)?;
     for row in rows {
-        out.plan_names.insert(row.map_err(e2s)?.trim().to_string());
+        let (name, level) = row.map_err(e2s)?;
+        out.plan_keys.insert(plan_key(&name, &level));
     }
 
     let mut stmt = conn
@@ -978,9 +1051,59 @@ pub fn existing_keys(conn: &Connection) -> Result<ExistingKeys, String> {
     Ok(out)
 }
 
+/// 计划「名称 + 级别」→ id 映射（计划导入去重用）
+pub fn plan_key_id_map(conn: &Connection) -> Result<HashMap<String, i64>, String> {
+    let mut map = HashMap::new();
+    let mut stmt = conn
+        .prepare("SELECT id, name, plan_level FROM plans")
+        .map_err(e2s)?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })
+        .map_err(e2s)?;
+    for row in rows {
+        let (id, name, level) = row.map_err(e2s)?;
+        map.insert(plan_key(&name, &level), id);
+    }
+    Ok(map)
+}
+
+/// 计划名称 → id 映射：两级计划同名时优先取「公司级」，没有公司级再取集团级
+/// （用于项目导入「所属计划」等只有名称的关联匹配）
 pub fn plan_name_id_map(conn: &Connection) -> Result<HashMap<String, i64>, String> {
     let mut map = HashMap::new();
-    let mut stmt = conn.prepare("SELECT id, name FROM plans").map_err(e2s)?;
+    // 公司级排前，配合 or_insert 实现公司级优先
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, name FROM plans ORDER BY
+                CASE WHEN IFNULL(NULLIF(TRIM(plan_level), ''), '集团级') = '公司级' THEN 0 ELSE 1 END,
+                id ASC",
+        )
+        .map_err(e2s)?;
+    let rows = stmt
+        .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
+        .map_err(e2s)?;
+    for row in rows {
+        let (id, name) = row.map_err(e2s)?;
+        map.entry(name.trim().to_string()).or_insert(id);
+    }
+    Ok(map)
+}
+
+/// 公司级计划名称 → id 映射（计划导入「所属公司级计划」父级回填用）
+pub fn company_plan_name_id_map(conn: &Connection) -> Result<HashMap<String, i64>, String> {
+    let mut map = HashMap::new();
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, name FROM plans
+             WHERE IFNULL(NULLIF(TRIM(plan_level), ''), '集团级') = '公司级'",
+        )
+        .map_err(e2s)?;
     let rows = stmt
         .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
         .map_err(e2s)?;

@@ -529,12 +529,12 @@ fn template_lines(kind: Kind, options: &HashMap<String, Vec<String>>) -> Vec<Str
     );
     if kind == Kind::Projects {
         lines.push(
-            "10. 「所属计划」填写计划名称，需与系统内已有计划一致才能自动关联，未匹配则留空。"
+            "10. 「所属计划」填写计划名称，需与系统内已有计划一致才能自动关联（集团级与公司级同名时优先关联公司级），未匹配则留空。"
                 .to_string(),
         );
     } else if kind == Kind::Plans {
         lines.push(
-            "10. 审计计划导入一律按「公司级」处理，文档中的「计划级别」「所属公司级计划」列会被忽略。"
+            "10. 按「计划级别」列填写级别导入（留空默认公司级）；集团级计划可填「所属公司级计划」（按公司级计划名称匹配，未匹配则留空）。"
                 .to_string(),
         );
     }

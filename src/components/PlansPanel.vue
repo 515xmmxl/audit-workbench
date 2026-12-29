@@ -68,25 +68,20 @@ async function onDelete(r: Plan) {
   }
 }
 
-/** 去掉计划名称末尾已有的「（集团级）/（公司级）」后缀，避免反复同步时名称不断叠加 */
-function basePlanName(name: string): string {
-  const base = name.replace(/(?:（(?:集团级|公司级)）)+$/, "").trim();
-  return base || name.trim();
-}
-
-/** 同步为另一级别计划：集团级→公司级（不关联），公司级→集团级并关联原公司级计划；已存在同名目标计划时不重复创建 */
+/**
+ * 同步为另一级别计划：集团级→公司级（不关联），公司级→集团级并关联原公司级计划；
+ * 名称与序号保持不变（计划按「级别 + 名称」唯一，两级可同名），目标级别已存在同名计划时不重复创建
+ */
 async function syncPlan(r: Plan) {
   if (syncing.value !== null) return;
   const toCompany = (r.level || "集团级") === "集团级";
   const targetLevel = toCompany ? "公司级" : "集团级";
-  const baseName = basePlanName(r.name);
-  const targetName = `${baseName}（${targetLevel}）`;
+  const targetName = r.name.trim();
   const exists = store.plans.some(
     (p) =>
       p.id !== r.id &&
-      (p.level || "") === targetLevel &&
-      (p.year || "") === (r.year || "") &&
-      basePlanName(p.name) === baseName,
+      (p.level || "集团级") === targetLevel &&
+      p.name.trim() === targetName,
   );
   if (exists) {
     await message(`已存在同名${targetLevel}计划「${targetName}」，无需重复同步。`, {
@@ -99,7 +94,7 @@ async function syncPlan(r: Plan) {
   const next: Plan = {
     id: 0,
     year: r.year,
-    seqNo: 0,
+    seqNo: r.seqNo,
     name: targetName,
     level: targetLevel,
     parentId: toCompany ? null : r.id,

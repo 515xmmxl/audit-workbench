@@ -308,13 +308,26 @@ fn parse_plans(
         let excel_row = (idx + 1) as u32;
         let mut msgs: Vec<String> = Vec::new();
         let mut d = Plan::default();
-        // 审计计划导入一律归为公司级，忽略文档中的「计划级别」与「所属公司级计划」列
-        let parent_name = String::new();
         d.name = cell_of(&map, row, "计划名称");
         if d.name.is_empty() {
             msgs.push("计划名称不能为空".into());
         }
-        d.level = "公司级".to_string();
+        // 按文档填写的计划级别导入，留空默认「公司级」（兼容旧模板）
+        d.level = check_enum(
+            &cell_of(&map, row, "计划级别"),
+            &opts.plan_level,
+            "计划级别",
+            &mut msgs,
+        );
+        if d.level.is_empty() {
+            d.level = "公司级".to_string();
+        }
+        // 「所属公司级计划」仅对集团级计划生效
+        let parent_name = if d.level == "集团级" {
+            cell_of(&map, row, "所属公司级计划")
+        } else {
+            String::new()
+        };
         d.audit_type = check_enum(
             &cell_of(&map, row, "审计类型"),
             &opts.audit_type,
@@ -508,21 +521,24 @@ pub fn preview(conn: &Connection, kind: Kind, path: &str) -> Result<ImportPrevie
         ),
         Kind::Plans => {
             let counts = count_keys(
-                parsed.plans.iter().map(|r| r.data.name.trim().to_string()),
-                &existing.plan_names,
+                parsed
+                    .plans
+                    .iter()
+                    .map(|r| db::plan_key(&r.data.name, &r.data.level)),
+                &existing.plan_keys,
             );
-            let plan_ids = db::plan_name_id_map(conn)?;
+            let company_ids = db::company_plan_name_id_map(conn)?;
             let unmatched = parsed
                 .plans
                 .iter()
                 .filter(|r| {
                     let pn = r.parent_name.trim();
-                    !pn.is_empty() && !plan_ids.contains_key(pn)
+                    !pn.is_empty() && !company_ids.contains_key(pn)
                 })
                 .count();
             if unmatched > 0 {
                 notes.push(format!(
-                    "有 {unmatched} 行「所属公司级计划」未匹配到现有计划，导入后该字段将留空（可先导入审计计划或核对名称）"
+                    "有 {unmatched} 行「所属公司级计划」未匹配到现有公司级计划，导入后该字段将留空（可先导入审计计划或核对名称）"
                 ));
             }
             counts
@@ -596,32 +612,41 @@ pub fn apply(conn: &mut Connection, kind: Kind, path: &str) -> Result<ImportResu
             }
         }
         Kind::Plans => {
-            let mut plan_map = db::plan_name_id_map(&tx)?;
+            // 计划按「名称 + 级别」去重（两级计划可同名）
+            let mut plan_map = db::plan_key_id_map(&tx)?;
+            let mut company_map = db::company_plan_name_id_map(&tx)?;
             // 第一遍：写入计划本身（所属公司级计划先清空）
             for r in &parsed.plans {
                 let mut d = r.data.clone();
                 d.parent_id = None;
-                let name = d.name.trim().to_string();
-                if let Some(&id) = plan_map.get(&name) {
+                let key = db::plan_key(&d.name, &d.level);
+                let id = if let Some(&id) = plan_map.get(&key) {
                     d.id = id;
                     db::update_plan(&tx, &d)?;
                     updated += 1;
+                    id
                 } else {
                     let id = db::insert_plan(&tx, &d)?;
-                    plan_map.insert(name, id);
+                    plan_map.insert(key, id);
                     inserted += 1;
+                    id
+                };
+                // 公司级计划登记为父级候选（含本次新增或覆盖的），供第二遍按名称回填
+                if db::normalize_plan_level(&d.level) == "公司级" {
+                    company_map.insert(d.name.trim().to_string(), id);
                 }
             }
-            // 第二遍：按名称回填「所属公司级计划」关联（可引用本次新增或覆盖的计划）
+            // 第二遍：按名称从公司级计划中回填「所属公司级计划」关联
             for r in &parsed.plans {
                 let pn = r.parent_name.trim();
                 if pn.is_empty() {
                     continue;
                 }
-                let Some(&id) = plan_map.get(r.data.name.trim()) else {
+                let key = db::plan_key(&r.data.name, &r.data.level);
+                let Some(&id) = plan_map.get(&key) else {
                     continue;
                 };
-                let parent_id = plan_map.get(pn).copied().filter(|&p| p != id);
+                let parent_id = company_map.get(pn).copied().filter(|&p| p != id);
                 tx.execute(
                     "UPDATE plans SET parent_id = ?1 WHERE id = ?2",
                     rusqlite::params![parent_id, id],

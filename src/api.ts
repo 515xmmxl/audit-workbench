@@ -23,6 +23,8 @@ export const api = {
   saveRegulation: (record: Regulation) => invoke<number>("save_regulation", { record }),
 
   deleteRecord: (table: TableKey, id: number) => invoke<void>("delete_record", { table, id }),
+  deleteRecords: (table: TableKey, ids: number[]) =>
+    invoke<void>("delete_records", { table, ids }),
   closeIssue: (id: number) => invoke<void>("close_issue", { id }),
   closeIssues: (ids: number[]) => invoke<void>("close_issues", { ids }),
   closeProject: (id: number) => invoke<void>("close_project", { id }),

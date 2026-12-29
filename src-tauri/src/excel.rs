@@ -3,8 +3,8 @@ use rust_xlsxwriter::{Color, Format, FormatAlign, FormatBorder, Workbook, Worksh
 use std::collections::{HashMap, HashSet};
 
 const PROJECT_HEADERS: [&str; 27] = [
-    "年度",
     "序号",
+    "年度",
     "项目名称",
     "报告号",
     "经营方式",
@@ -33,11 +33,12 @@ const PROJECT_HEADERS: [&str; 27] = [
 ];
 
 const PROJECT_WIDTHS: [f64; 27] = [
-    8.0, 6.0, 34.0, 22.0, 12.0, 16.0, 10.0, 12.0, 10.0, 10.0, 10.0, 26.0, 14.0, 14.0, 14.0, 14.0, 14.0,
+    6.0, 8.0, 34.0, 22.0, 12.0, 16.0, 10.0, 12.0, 10.0, 10.0, 10.0, 26.0, 14.0, 14.0, 14.0, 14.0, 14.0,
     20.0, 14.0, 14.0, 14.0, 14.0, 12.0, 12.0, 12.0, 12.0, 26.0,
 ];
 
-const ISSUE_HEADERS: [&str; 9] = [
+const ISSUE_HEADERS: [&str; 10] = [
+    "序号",
     "年度",
     "问题描述",
     "问题分类",
@@ -48,9 +49,10 @@ const ISSUE_HEADERS: [&str; 9] = [
     "销号日期",
     "备注",
 ];
-const ISSUE_WIDTHS: [f64; 9] = [8.0, 44.0, 12.0, 22.0, 10.0, 12.0, 12.0, 12.0, 26.0];
+const ISSUE_WIDTHS: [f64; 10] = [8.0, 8.0, 44.0, 12.0, 22.0, 10.0, 12.0, 12.0, 12.0, 26.0];
 
-const PLAN_HEADERS: [&str; 11] = [
+const PLAN_HEADERS: [&str; 12] = [
+    "序号",
     "年度",
     "计划名称",
     "计划级别",
@@ -63,10 +65,19 @@ const PLAN_HEADERS: [&str; 11] = [
     "计划状态",
     "备注",
 ];
-const PLAN_WIDTHS: [f64; 11] = [8.0, 36.0, 10.0, 28.0, 16.0, 22.0, 10.0, 12.0, 12.0, 10.0, 26.0];
+const PLAN_WIDTHS: [f64; 12] = [8.0, 8.0, 36.0, 10.0, 28.0, 16.0, 22.0, 10.0, 12.0, 12.0, 10.0, 26.0];
 
-const REG_HEADERS: [&str; 7] = ["年度", "标题", "分类", "文号", "要点摘要", "原文链接", "更新时间"];
-const REG_WIDTHS: [f64; 7] = [8.0, 36.0, 12.0, 24.0, 44.0, 36.0, 12.0];
+const REG_HEADERS: [&str; 8] = [
+    "序号",
+    "年度",
+    "标题",
+    "分类",
+    "文号",
+    "要点摘要",
+    "原文链接",
+    "更新时间",
+];
+const REG_WIDTHS: [f64; 8] = [8.0, 8.0, 36.0, 12.0, 24.0, 44.0, 36.0, 12.0];
 
 /// 状态/分类为空或不在可选值内时归入的工作表名
 const UNCLASSIFIED: &str = "未分类";
@@ -243,8 +254,8 @@ fn write_project_row(
     plan_names: &HashMap<i64, String>,
     amt: &Format,
 ) -> Result<(), String> {
-    sheet.write_string(r, 0, p.year.as_str()).map_err(xe)?;
-    sheet.write_string(r, 1, p.seq.as_str()).map_err(xe)?;
+    sheet.write_string(r, 0, p.seq.as_str()).map_err(xe)?;
+    sheet.write_string(r, 1, p.year.as_str()).map_err(xe)?;
     sheet.write_string(r, 2, p.name.as_str()).map_err(xe)?;
     sheet.write_string(r, 3, p.report_no.as_str()).map_err(xe)?;
     sheet
@@ -295,23 +306,24 @@ fn write_project_row(
 }
 
 fn write_issue_row(sheet: &mut Worksheet, r: u32, it: &Issue) -> Result<(), String> {
-    sheet.write_string(r, 0, it.year.as_str()).map_err(xe)?;
+    sheet.write_number(r, 0, it.seq_no as f64).map_err(xe)?;
+    sheet.write_string(r, 1, it.year.as_str()).map_err(xe)?;
     sheet
-        .write_string(r, 1, it.description.as_str())
+        .write_string(r, 2, it.description.as_str())
         .map_err(xe)?;
-    sheet.write_string(r, 2, it.category.as_str()).map_err(xe)?;
-    sheet.write_string(r, 3, it.unit.as_str()).map_err(xe)?;
+    sheet.write_string(r, 3, it.category.as_str()).map_err(xe)?;
+    sheet.write_string(r, 4, it.unit.as_str()).map_err(xe)?;
     sheet
-        .write_string(r, 4, it.status.as_str())
+        .write_string(r, 5, it.status.as_str())
         .map_err(xe)?;
     sheet
-        .write_string(r, 5, it.found_date.as_str())
+        .write_string(r, 6, it.found_date.as_str())
         .map_err(xe)?;
-    sheet.write_string(r, 6, it.due_date.as_str()).map_err(xe)?;
+    sheet.write_string(r, 7, it.due_date.as_str()).map_err(xe)?;
     sheet
-        .write_string(r, 7, it.close_date.as_str())
+        .write_string(r, 8, it.close_date.as_str())
         .map_err(xe)?;
-    sheet.write_string(r, 8, it.remark.as_str()).map_err(xe)?;
+    sheet.write_string(r, 9, it.remark.as_str()).map_err(xe)?;
     Ok(())
 }
 
@@ -326,43 +338,45 @@ fn write_plan_row(
         .and_then(|id| plan_names.get(&id))
         .map(|s| s.as_str())
         .unwrap_or("");
-    sheet.write_string(r, 0, pl.year.as_str()).map_err(xe)?;
-    sheet.write_string(r, 1, pl.name.as_str()).map_err(xe)?;
+    sheet.write_number(r, 0, pl.seq_no as f64).map_err(xe)?;
+    sheet.write_string(r, 1, pl.year.as_str()).map_err(xe)?;
+    sheet.write_string(r, 2, pl.name.as_str()).map_err(xe)?;
     sheet
-        .write_string(r, 2, pl.level.as_str())
+        .write_string(r, 3, pl.level.as_str())
         .map_err(xe)?;
-    sheet.write_string(r, 3, parent_name).map_err(xe)?;
+    sheet.write_string(r, 4, parent_name).map_err(xe)?;
     sheet
-        .write_string(r, 4, pl.audit_type.as_str())
-        .map_err(xe)?;
-    sheet
-        .write_string(r, 5, pl.audited_unit.as_str())
-        .map_err(xe)?;
-    sheet.write_string(r, 6, pl.owner.as_str()).map_err(xe)?;
-    sheet
-        .write_string(r, 7, pl.start_date.as_str())
+        .write_string(r, 5, pl.audit_type.as_str())
         .map_err(xe)?;
     sheet
-        .write_string(r, 8, pl.end_date.as_str())
+        .write_string(r, 6, pl.audited_unit.as_str())
         .map_err(xe)?;
-    sheet.write_string(r, 9, pl.status.as_str()).map_err(xe)?;
-    sheet.write_string(r, 10, pl.remark.as_str()).map_err(xe)?;
+    sheet.write_string(r, 7, pl.owner.as_str()).map_err(xe)?;
+    sheet
+        .write_string(r, 8, pl.start_date.as_str())
+        .map_err(xe)?;
+    sheet
+        .write_string(r, 9, pl.end_date.as_str())
+        .map_err(xe)?;
+    sheet.write_string(r, 10, pl.status.as_str()).map_err(xe)?;
+    sheet.write_string(r, 11, pl.remark.as_str()).map_err(xe)?;
     Ok(())
 }
 
 fn write_regulation_row(sheet: &mut Worksheet, r: u32, rg: &Regulation) -> Result<(), String> {
-    sheet.write_string(r, 0, rg.year.as_str()).map_err(xe)?;
-    sheet.write_string(r, 1, rg.title.as_str()).map_err(xe)?;
+    sheet.write_number(r, 0, rg.seq_no as f64).map_err(xe)?;
+    sheet.write_string(r, 1, rg.year.as_str()).map_err(xe)?;
+    sheet.write_string(r, 2, rg.title.as_str()).map_err(xe)?;
     sheet
-        .write_string(r, 2, rg.category.as_str())
+        .write_string(r, 3, rg.category.as_str())
         .map_err(xe)?;
-    sheet.write_string(r, 3, rg.doc_no.as_str()).map_err(xe)?;
+    sheet.write_string(r, 4, rg.doc_no.as_str()).map_err(xe)?;
     sheet
-        .write_string(r, 4, rg.summary.as_str())
+        .write_string(r, 5, rg.summary.as_str())
         .map_err(xe)?;
-    sheet.write_string(r, 5, rg.url.as_str()).map_err(xe)?;
+    sheet.write_string(r, 6, rg.url.as_str()).map_err(xe)?;
     sheet
-        .write_string(r, 6, rg.updated_date.as_str())
+        .write_string(r, 7, rg.updated_date.as_str())
         .map_err(xe)?;
     Ok(())
 }
@@ -401,46 +415,55 @@ pub fn export_workbook(
         )?;
         sheets += 1;
         let mut r = 1u32;
+        // 按序号升序导出，便于在表格里对照与回填
         match kind {
             Kind::Projects => {
-                for p in data
+                let mut items: Vec<&Project> = data
                     .projects
                     .iter()
                     .filter(|p| match_year(&p.year) && group_of(groups, &p.audit_type) == group)
-                {
+                    .collect();
+                items.sort_by_key(|p| p.seq.trim().parse::<i64>().unwrap_or(0));
+                for p in items {
                     write_project_row(sheet, r, p, &plan_names, &amt)?;
                     r += 1;
                     count += 1;
                 }
             }
             Kind::Issues => {
-                for it in data
+                let mut items: Vec<&Issue> = data
                     .issues
                     .iter()
                     .filter(|it| match_year(&it.year) && group_of(groups, &it.category) == group)
-                {
+                    .collect();
+                items.sort_by_key(|it| it.seq_no);
+                for it in items {
                     write_issue_row(sheet, r, it)?;
                     r += 1;
                     count += 1;
                 }
             }
             Kind::Plans => {
-                for pl in data
+                let mut items: Vec<&Plan> = data
                     .plans
                     .iter()
                     .filter(|pl| match_year(&pl.year) && group_of(groups, &pl.audit_type) == group)
-                {
+                    .collect();
+                items.sort_by_key(|pl| pl.seq_no);
+                for pl in items {
                     write_plan_row(sheet, r, pl, &plan_names)?;
                     r += 1;
                     count += 1;
                 }
             }
             Kind::Regulations => {
-                for rg in data
+                let mut items: Vec<&Regulation> = data
                     .regulations
                     .iter()
                     .filter(|rg| match_year(&rg.year) && group_of(groups, &rg.category) == group)
-                {
+                    .collect();
+                items.sort_by_key(|rg| rg.seq_no);
+                for rg in items {
                     write_regulation_row(sheet, r, rg)?;
                     r += 1;
                     count += 1;
@@ -494,23 +517,24 @@ fn template_lines(kind: Kind, options: &HashMap<String, Vec<String>>) -> Vec<Str
         "2. 日期格式统一为 YYYY-MM-DD（如 2026-03-31），也兼容 YYYY/M/D、YYYY.M.D；Excel 日期单元格可直接识别。".to_string(),
         "3. 金额单位为元，可填写数字或带千分位/¥ 符号的文本（如 1,234.50），系统自动换算为分保存；盈亏可填负数。".to_string(),
         format!("4. 必填项：{}。", kind.required_column()),
-        "5. 导入规则：按去重键匹配已有记录则整行覆盖（表格中留空的单元格也会覆盖原值），未匹配则新增。".to_string(),
-        "6. 一个工作簿可包含多个工作表，仅解析含表头（必填列）的工作表；当工作表名恰为某个可选值（如「财务收支审计」「财务管理」）时，留空的审计类型/分类列会按表名自动填充。".to_string(),
-        "7. 下拉字段可留空，填写其他值该行会被标记为错误：".to_string(),
+        "5. 「序号」由系统自动生成（导出时用于对照），导入时忽略该列，无需手工填写。".to_string(),
+        "6. 导入规则：按去重键匹配已有记录则整行覆盖（表格中留空的单元格也会覆盖原值），未匹配则新增（新记录自动接号）。".to_string(),
+        "7. 一个工作簿可包含多个工作表，仅解析含表头（必填列）的工作表；当工作表名恰为某个可选值（如「财务收支审计」「财务管理」）时，留空的审计类型/分类列会按表名自动填充。".to_string(),
+        "8. 下拉字段可留空，填写其他值该行会被标记为错误：".to_string(),
     ];
     lines.extend(enum_lines(kind, options));
     lines.push(
-        "8. 「年度」填写 4 位年份（如 2026），留空时按日期字段自动推断。"
+        "9. 「年度」填写 4 位年份（如 2026），留空时按日期字段自动推断。"
             .to_string(),
     );
     if kind == Kind::Projects {
         lines.push(
-            "9. 「所属计划」填写计划名称，需与系统内已有计划一致才能自动关联，未匹配则留空。"
+            "10. 「所属计划」填写计划名称，需与系统内已有计划一致才能自动关联，未匹配则留空。"
                 .to_string(),
         );
     } else if kind == Kind::Plans {
         lines.push(
-            "9. 审计计划导入一律按「公司级」处理，文档中的「计划级别」「所属公司级计划」列会被忽略。"
+            "10. 审计计划导入一律按「公司级」处理，文档中的「计划级别」「所属公司级计划」列会被忽略。"
                 .to_string(),
         );
     }

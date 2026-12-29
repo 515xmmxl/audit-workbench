@@ -18,7 +18,7 @@ This file provides guidance to the AI agent when working with code in this repos
 
 - 字段命名：Rust `models.rs` / TS `types.ts` 用 camelCase（serde `rename_all = "camelCase"` 自动转换），SQLite 列名用 snake_case。
 - 金额统一存整数「分」（`Option<i64>`，前端 `utils.ts` 的 `yuanToCents` / `fmtMoney` 换算）；日期统一存 `YYYY-MM-DD` 字符串。
-- 表结构迁移：`src-tauri/src/db.rs` 用 `PRAGMA user_version` 管理（当前 v4，v4 新增年度与计划 `parent_id`）。改表结构必须新增 `if version < N` 迁移块，不要修改已有版本块。
+- 表结构迁移：`src-tauri/src/db.rs` 用 `PRAGMA user_version` 管理（当前 v5，v4 新增年度与计划 `parent_id`，v5 新增计划/问题/法规系统序号 `seq_no`，审计项目沿用已有 `seq` 列）。改表结构必须新增 `if version < N` 迁移块，不要修改已有版本块。
 - 下拉选项默认值定义在两处且必须同步：`src/options.ts` 的 `OPTION_GROUPS` 与 `src-tauri/src/models.rs` 常量 + `src-tauri/src/options.rs` 的 `GROUPS`；运行时值存 `option_items` 表（可在「设置」中增删）。
 - 业务逻辑硬编码了部分中文字符串比较：`已完成`（`db.rs::mark_plans_completed_impl`：关联项目全部完成时计划自动置为已完成，子计划完成后向上联动所属公司级计划）、`已销号`、`集团级`/`公司级`，以及 `store.ts`、`utils.ts::statusClass` 等处；改动选项配置或相关逻辑时需同步检查这些位置。
 - 前端状态集中在 `src/store.ts` 的 reactive `store`，写操作后调用 `reload()` 全量刷新（保留当前页签、年度与筛选）；顶栏「刷新」按钮也调用 `reload()`。前端经 `src/api.ts` 的 invoke 封装调后端，新增 Tauri 命令须同时在 `src-tauri/src/commands.rs` 定义并在 `src-tauri/src/lib.rs` 的 `generate_handler!` 注册。

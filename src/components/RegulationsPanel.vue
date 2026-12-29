@@ -5,11 +5,21 @@ import { api } from "../api";
 import { exportExcel, pickImportExcel } from "../excelActions";
 import { REG_CATEGORIES } from "../options";
 import { matchYear, optionValues, reload, store, ui } from "../store";
-import type { Regulation } from "../types";
+import type { Regulation, TableColumn } from "../types";
 import { errText, fmtDate } from "../utils";
+import RecordTable from "./RecordTable.vue";
 
 const q = ref("");
 const filter = ref("");
+
+const columns: TableColumn[] = [
+  { key: "seq", label: "序号", width: "64px", locked: true, align: "center" },
+  { key: "title", label: "标题", locked: true },
+  { key: "category", label: "分类", width: "110px", align: "center" },
+  { key: "docNo", label: "文号", width: "180px" },
+  { key: "updatedDate", label: "更新时间", width: "120px", align: "center" },
+  { key: "actions", label: "操作", width: "100px", locked: true, align: "center" },
+];
 
 const rows = computed<Regulation[]>(() => {
   const kw = q.value.trim().toLowerCase();
@@ -24,13 +34,7 @@ const rows = computed<Regulation[]>(() => {
       }
       return true;
     })
-    .sort((a, b) => {
-      const x = fmtDate(a.updatedDate);
-      const y = fmtDate(b.updatedDate);
-      if (!x) return 1;
-      if (!y) return -1;
-      return x < y ? 1 : x > y ? -1 : 0;
-    });
+    .sort((a, b) => b.seqNo - a.seqNo || b.id - a.id);
 });
 
 function openAdd() {
@@ -68,48 +72,69 @@ async function onDelete(r: Regulation) {
 <template>
   <div>
     <div class="toolbar">
-      <input v-model="q" class="search" placeholder="搜索标题 / 文号 / 要点" type="search" />
-      <select v-model="filter">
-        <option value="">全部</option>
-        <option v-for="s in optionValues('regCategory', REG_CATEGORIES)" :key="s" :value="s">{{ s }}</option>
-      </select>
-      <button class="btn btn-ghost" title="导入法规制度（重复覆盖、新行追加）" @click="pickImportExcel('regulations')">
-        导入 Excel
-      </button>
-      <button class="btn btn-ghost" title="导出当前法规制度（按分类分工作表）" @click="exportExcel('regulations')">
-        导出 Excel
-      </button>
-      <button class="btn btn-primary" @click="openAdd">
-        <svg fill="none" height="16" viewBox="0 0 24 24" width="16">
-          <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-linecap="round" stroke-width="2" />
-        </svg>
-        新增法规
-      </button>
+      <div class="filter-group">
+        <input v-model="q" class="search" placeholder="搜索标题 / 文号 / 要点" type="search" />
+        <select v-model="filter">
+          <option value="">全部分类</option>
+          <option v-for="s in optionValues('regCategory', REG_CATEGORIES)" :key="s" :value="s">{{ s }}</option>
+        </select>
+      </div>
+      <div class="toolbar-actions">
+        <button class="btn btn-ghost" title="导入法规制度（重复覆盖、新行追加）" @click="pickImportExcel('regulations')">
+          导入 Excel
+        </button>
+        <button class="btn btn-ghost" title="导出当前法规制度（按分类分工作表）" @click="exportExcel('regulations')">
+          导出 Excel
+        </button>
+        <button class="btn btn-primary" @click="openAdd">
+          <svg fill="none" height="16" viewBox="0 0 24 24" width="16">
+            <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-linecap="round" stroke-width="2" />
+          </svg>
+          新增法规
+        </button>
+      </div>
     </div>
 
-    <div class="rec-list">
-      <div v-if="rows.length === 0" class="empty" style="grid-column: 1 / -1">
-        <div class="empty-title">暂无法规</div>
-        <div class="empty-hint">点击右上角「新增法规」归档常用制度条文</div>
-      </div>
-      <div v-for="r in rows" :key="r.id" class="rec-card">
-        <div class="rec-head">
-          <span class="rec-title">{{ r.title }}</span>
-          <span class="pill pill-blue">{{ r.category || "其他" }}</span>
+    <RecordTable
+      :columns="columns"
+      :rows="rows"
+      empty-hint="点击右上角「新增法规」归档常用制度条文"
+      empty-title="暂无法规"
+      entity-label="法规"
+      kind="regulations"
+      storage-key="regulations"
+    >
+      <template #cell-seq="{ row }"><span class="seq-cell">{{ row.seqNo }}</span></template>
+      <template #cell-title="{ row }"><span :title="row.title">{{ row.title }}</span></template>
+      <template #cell-category="{ row }">
+        <span class="pill pill-blue">{{ row.category || "其他" }}</span>
+      </template>
+      <template #cell-docNo="{ row }">{{ row.docNo || "-" }}</template>
+      <template #cell-updatedDate="{ row }">{{ fmtDate(row.updatedDate) || "-" }}</template>
+      <template #cell-actions="{ row }">
+        <div class="row-actions">
+          <button class="link-btn" type="button" @click="openEdit(row)">编辑</button>
+          <button class="link-btn danger" type="button" @click="onDelete(row)">删除</button>
         </div>
-        <div class="rec-meta">
-          <span><span class="k">文号</span> {{ r.docNo || "-" }}</span>
-          <span><span class="k">更新</span> {{ fmtDate(r.updatedDate) || "-" }}</span>
-        </div>
-        <div v-if="r.summary" class="rec-note">{{ r.summary }}</div>
-        <div class="rec-actions">
-          <button v-if="r.url" class="btn btn-ghost btn-sm" @click="openLink(r.url)">
-            查看原文
-          </button>
-          <button class="btn btn-ghost btn-sm" @click="openEdit(r)">编辑</button>
-          <button class="btn btn-danger-ghost btn-sm" @click="onDelete(r)">删除</button>
-        </div>
-      </div>
-    </div>
+      </template>
+      <template #expand="{ row }">
+        <section>
+          <div class="detail-sec-title">制度信息</div>
+          <div class="detail-grid">
+            <div class="detail-item"><span class="detail-label">年度</span><span class="detail-value">{{ row.year || "-" }}</span></div>
+            <div class="detail-item"><span class="detail-label">文号</span><span class="detail-value">{{ row.docNo || "-" }}</span></div>
+            <div class="detail-item"><span class="detail-label">更新时间</span><span class="detail-value">{{ fmtDate(row.updatedDate) || "-" }}</span></div>
+            <div class="detail-item">
+              <span class="detail-label">原文链接</span>
+              <span class="detail-value">
+                <button v-if="row.url" class="link-btn" type="button" @click="openLink(row.url)">查看原文</button>
+                <template v-else>-</template>
+              </span>
+            </div>
+          </div>
+        </section>
+        <div class="detail-note"><b>要点摘要</b>{{ row.summary || "暂无摘要" }}</div>
+      </template>
+    </RecordTable>
   </div>
 </template>

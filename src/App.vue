@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, watchEffect } from "vue";
+import { onMounted, ref, watchEffect } from "vue";
 import { message } from "./appDialog";
 import TopBar from "./components/TopBar.vue";
 import OverviewPanel from "./components/OverviewPanel.vue";
@@ -23,6 +23,14 @@ const tabs = [
   { key: "issues", label: "问题整改" },
   { key: "regulations", label: "法规制度" },
 ] as const;
+
+// 侧边栏收起状态记忆在本机，收起后仅保留图标为表格让出横向空间
+const sidebarCollapsed = ref(localStorage.getItem("aw.sidebarCollapsed") === "1");
+
+function toggleSidebar(): void {
+  sidebarCollapsed.value = !sidebarCollapsed.value;
+  localStorage.setItem("aw.sidebarCollapsed", sidebarCollapsed.value ? "1" : "0");
+}
 
 function onYearChange(e: Event) {
   store.currentYear = (e.target as HTMLSelectElement).value;
@@ -49,13 +57,14 @@ onMounted(async () => {
   <TopBar />
   <div class="wrap">
     <div class="layout">
-      <aside class="sidebar">
+      <aside class="sidebar" :class="{ collapsed: sidebarCollapsed }">
         <nav class="side-nav">
           <button
             v-for="t in tabs"
             :key="t.key"
             class="side-link"
             :class="{ active: store.activeTab === t.key }"
+            :title="sidebarCollapsed ? t.label : undefined"
             @click="store.activeTab = t.key"
           >
             <svg v-if="t.key === 'overview'" fill="none" height="18" viewBox="0 0 24 24" width="18">
@@ -94,7 +103,18 @@ onMounted(async () => {
               />
               <path d="M8 8h8M8 12h8M8 16h5" stroke="currentColor" stroke-linecap="round" stroke-width="1.8" />
             </svg>
-            <span>{{ t.label }}</span>
+            <span class="side-label">{{ t.label }}</span>
+          </button>
+          <button
+            class="side-toggle"
+            :title="sidebarCollapsed ? '展开导航栏' : '收起导航栏'"
+            type="button"
+            @click="toggleSidebar"
+          >
+            <svg :style="{ transform: sidebarCollapsed ? 'rotate(180deg)' : 'none' }" fill="none" height="14" viewBox="0 0 24 24" width="14">
+              <path d="M14 6l-6 6 6 6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" />
+            </svg>
+            <span class="side-label">收起导航</span>
           </button>
         </nav>
       </aside>

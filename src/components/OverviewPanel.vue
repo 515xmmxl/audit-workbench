@@ -45,22 +45,55 @@ const catBars = computed(() => {
 
 <template>
   <div>
-    <div class="stat-strip">
-      <div class="stat-box">
-        <div class="num blue">{{ projectStats.total }}</div>
-        <div class="lbl">审计项目总数</div>
+    <div class="stat-strip overview-stats">
+      <div class="stat-box stat-rich">
+        <div class="stat-icon icon-blue">
+          <svg fill="none" height="22" viewBox="0 0 24 24" width="22">
+            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" stroke="currentColor" stroke-linejoin="round" stroke-width="1.8" />
+          </svg>
+        </div>
+        <div class="stat-body">
+          <div class="num blue">{{ projectStats.total }}</div>
+          <div class="lbl">审计项目总数</div>
+          <div class="stat-sub">已完成 {{ projectStats.sc["已完成"] || 0 }} 项</div>
+        </div>
       </div>
-      <div class="stat-box">
-        <div class="num amber">{{ projectStats.sc["进行中"] || 0 }}</div>
-        <div class="lbl">进行中项目</div>
+      <div class="stat-box stat-rich">
+        <div class="stat-icon icon-amber">
+          <svg fill="none" height="22" viewBox="0 0 24 24" width="22">
+            <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.8" />
+            <path d="M12 7v5l3 3" stroke="currentColor" stroke-linecap="round" stroke-width="1.8" />
+          </svg>
+        </div>
+        <div class="stat-body">
+          <div class="num amber">{{ projectStats.sc["进行中"] || 0 }}</div>
+          <div class="lbl">进行中项目</div>
+          <div class="stat-sub">报告阶段 {{ projectStats.sc["报告阶段"] || 0 }} 项</div>
+        </div>
       </div>
-      <div class="stat-box">
-        <div class="num">{{ issueStats.total }}</div>
-        <div class="lbl">问题总数</div>
+      <div class="stat-box stat-rich">
+        <div class="stat-icon icon-purple">
+          <svg fill="none" height="22" viewBox="0 0 24 24" width="22">
+            <path d="M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" />
+          </svg>
+        </div>
+        <div class="stat-body">
+          <div class="num">{{ issueStats.total }}</div>
+          <div class="lbl">问题总数</div>
+          <div class="stat-sub">已销号 {{ issueStats.closed }} · 整改率 {{ issueStats.rate }}%</div>
+        </div>
       </div>
-      <div class="stat-box">
-        <div class="num red">{{ issueStats.overdue }}</div>
-        <div class="lbl">逾期未销号</div>
+      <div class="stat-box stat-rich">
+        <div class="stat-icon icon-red">
+          <svg fill="none" height="22" viewBox="0 0 24 24" width="22">
+            <path d="M12 9v4M12 17h.01M10.3 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.7 3.86a2 2 0 0 0-3.4 0z" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" />
+          </svg>
+        </div>
+        <div class="stat-body">
+          <div class="num red">{{ issueStats.overdue }}</div>
+          <div class="lbl">逾期未销号</div>
+          <div class="stat-sub">{{ issueStats.overdue ? "需优先跟进整改" : "当前无逾期问题" }}</div>
+        </div>
       </div>
     </div>
 

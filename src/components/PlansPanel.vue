@@ -4,15 +4,28 @@ import { confirm, message } from "../appDialog";
 import { api } from "../api";
 import { exportExcel, pickImportExcel } from "../excelActions";
 import { AUDIT_TYPES, PLAN_STATUS } from "../options";
-import { matchYear, optionValues, planStats, reload, store, ui } from "../store";
-import type { Plan } from "../types";
+import { matchYear, optionValues, planNameOf, planStats, reload, store, ui } from "../store";
+import type { Plan, TableColumn } from "../types";
 import { errText, fmtDate, statusClass } from "../utils";
+import RecordTable from "./RecordTable.vue";
 
 const level = ref<"集团级" | "公司级">("集团级");
 const syncing = ref<number | null>(null);
 const q = ref("");
 const typeFilter = ref("");
 const filter = ref("");
+
+const columns: TableColumn[] = [
+  { key: "seq", label: "序号", width: "64px", locked: true, align: "center" },
+  { key: "name", label: "计划名称", locked: true },
+  { key: "auditType", label: "审计类型", width: "110px" },
+  { key: "auditedUnit", label: "被审计单位", width: "130px" },
+  { key: "owner", label: "责任人", width: "80px" },
+  { key: "startDate", label: "计划开始", width: "110px", align: "center" },
+  { key: "endDate", label: "计划完成", width: "110px", align: "center" },
+  { key: "status", label: "状态", width: "90px", align: "center" },
+  { key: "actions", label: "操作", width: "100px", locked: true, align: "center" },
+];
 
 const rows = computed<Plan[]>(() => {
   const kw = q.value.trim().toLowerCase();
@@ -29,16 +42,7 @@ const rows = computed<Plan[]>(() => {
       }
       return true;
     })
-    .sort((a, b) => {
-      const da = a.status === "已完成" ? 1 : 0;
-      const db = b.status === "已完成" ? 1 : 0;
-      if (da !== db) return da - db;
-      const x = fmtDate(a.endDate);
-      const y = fmtDate(b.endDate);
-      if (!x) return 1;
-      if (!y) return -1;
-      return x < y ? -1 : x > y ? 1 : 0;
-    });
+    .sort((a, b) => b.seqNo - a.seqNo || b.id - a.id);
 });
 
 function openAdd() {
@@ -95,6 +99,7 @@ async function syncPlan(r: Plan) {
   const next: Plan = {
     id: 0,
     year: r.year,
+    seqNo: 0,
     name: targetName,
     level: targetLevel,
     parentId: toCompany ? null : r.id,
@@ -148,27 +153,31 @@ async function syncPlan(r: Plan) {
     </div>
 
     <div class="toolbar">
-      <input v-model="q" class="search" placeholder="搜索计划名称 / 被审计单位" type="search" />
-      <select v-model="typeFilter">
-        <option value="">全部类型</option>
-        <option v-for="t in optionValues('auditType', AUDIT_TYPES)" :key="t" :value="t">{{ t }}</option>
-      </select>
-      <select v-model="filter">
-        <option value="">全部</option>
-        <option v-for="s in optionValues('planStatus', PLAN_STATUS)" :key="s" :value="s">{{ s }}</option>
-      </select>
-      <button class="btn btn-ghost" title="导入审计计划（重复覆盖、新行追加）" @click="pickImportExcel('plans')">
-        导入 Excel
-      </button>
-      <button class="btn btn-ghost" title="导出当前审计计划（按审计类型分工作表）" @click="exportExcel('plans')">
-        导出 Excel
-      </button>
-      <button class="btn btn-primary" @click="openAdd">
-        <svg fill="none" height="16" viewBox="0 0 24 24" width="16">
-          <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-linecap="round" stroke-width="2" />
-        </svg>
-        新增计划
-      </button>
+      <div class="filter-group">
+        <input v-model="q" class="search" placeholder="搜索计划名称 / 被审计单位" type="search" />
+        <select v-model="typeFilter">
+          <option value="">全部类型</option>
+          <option v-for="t in optionValues('auditType', AUDIT_TYPES)" :key="t" :value="t">{{ t }}</option>
+        </select>
+        <select v-model="filter">
+          <option value="">全部状态</option>
+          <option v-for="s in optionValues('planStatus', PLAN_STATUS)" :key="s" :value="s">{{ s }}</option>
+        </select>
+      </div>
+      <div class="toolbar-actions">
+        <button class="btn btn-ghost" title="导入审计计划（重复覆盖、新行追加）" @click="pickImportExcel('plans')">
+          导入 Excel
+        </button>
+        <button class="btn btn-ghost" title="导出当前审计计划（按审计类型分工作表）" @click="exportExcel('plans')">
+          导出 Excel
+        </button>
+        <button class="btn btn-primary" @click="openAdd">
+          <svg fill="none" height="16" viewBox="0 0 24 24" width="16">
+            <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-linecap="round" stroke-width="2" />
+          </svg>
+          新增计划
+        </button>
+      </div>
     </div>
 
     <div class="local-hint">
@@ -187,35 +196,55 @@ async function syncPlan(r: Plan) {
           stroke-width="1.8"
         />
       </svg>
-      数据保存在本机 SQLite 数据库，不上传云端；启动时自动备份
+      数据保存在本机 SQLite 数据库，不上传云端；关闭软件时自动备份
     </div>
 
-    <div class="rec-list">
-      <div v-if="rows.length === 0" class="empty" style="grid-column: 1 / -1">
-        <div class="empty-title">{{ level }}暂无计划</div>
-        <div class="empty-hint">点击右上角「新增计划」登记</div>
-      </div>
-      <div v-for="r in rows" :key="r.id" class="rec-card">
-        <div class="rec-head">
-          <span class="rec-title">{{ r.name }}</span>
-          <span class="pill" :class="statusClass(r.status)">{{ r.status }}</span>
+    <RecordTable
+      :columns="columns"
+      :rows="rows"
+      empty-hint="点击右上角「新增计划」登记"
+      empty-title="暂无计划"
+      entity-label="计划"
+      kind="plans"
+      storage-key="plans"
+    >
+      <template #cell-seq="{ row }"><span class="seq-cell">{{ row.seqNo }}</span></template>
+      <template #cell-name="{ row }"><span :title="row.name">{{ row.name }}</span></template>
+      <template #cell-auditType="{ row }">{{ row.auditType || "-" }}</template>
+      <template #cell-auditedUnit="{ row }">{{ row.auditedUnit || "-" }}</template>
+      <template #cell-owner="{ row }">{{ row.owner || "-" }}</template>
+      <template #cell-startDate="{ row }">{{ fmtDate(row.startDate) || "-" }}</template>
+      <template #cell-endDate="{ row }">{{ fmtDate(row.endDate) || "-" }}</template>
+      <template #cell-status="{ row }">
+        <span class="pill" :class="statusClass(row.status)">{{ row.status }}</span>
+      </template>
+      <template #cell-actions="{ row }">
+        <div class="row-actions">
+          <button class="link-btn" type="button" @click="openEdit(row)">编辑</button>
+          <button class="link-btn danger" type="button" @click="onDelete(row)">删除</button>
         </div>
-        <div class="rec-meta">
-          <span><span class="k">类型</span> {{ r.auditType || "-" }}</span>
-          <span><span class="k">被审计单位</span> {{ r.auditedUnit || "-" }}</span>
-          <span><span class="k">计划开始</span> {{ fmtDate(r.startDate) || "-" }}</span>
-          <span><span class="k">计划结束</span> {{ fmtDate(r.endDate) || "-" }}</span>
-          <span><span class="k">责任人</span> {{ r.owner || "-" }}</span>
-        </div>
-        <div v-if="r.remark" class="rec-note">{{ r.remark }}</div>
-        <div class="rec-actions">
-          <button class="btn btn-ghost btn-sm" @click="openEdit(r)">编辑</button>
-          <button class="btn btn-ghost btn-sm" :disabled="syncing === r.id" @click="syncPlan(r)">
-            {{ (r.level || "集团级") === "集团级" ? "同步为公司级" : "同步为集团级" }}
-          </button>
-          <button class="btn btn-danger-ghost btn-sm" @click="onDelete(r)">删除</button>
-        </div>
-      </div>
-    </div>
+      </template>
+      <template #expand="{ row }">
+        <section>
+          <div class="detail-sec-title">计划详情</div>
+          <div class="detail-grid">
+            <div class="detail-item"><span class="detail-label">年度</span><span class="detail-value">{{ row.year || "-" }}</span></div>
+            <div class="detail-item"><span class="detail-label">计划级别</span><span class="detail-value">{{ row.level || "集团级" }}</span></div>
+            <div class="detail-item"><span class="detail-label">所属公司级计划</span><span class="detail-value">{{ planNameOf(row.parentId) || "-" }}</span></div>
+            <div class="detail-item"><span class="detail-label">被审计单位</span><span class="detail-value">{{ row.auditedUnit || "-" }}</span></div>
+            <div class="detail-item"><span class="detail-label">责任人</span><span class="detail-value">{{ row.owner || "-" }}</span></div>
+            <div class="detail-item">
+              <span class="detail-label">级别同步</span>
+              <span class="detail-value">
+                <button class="link-btn" :disabled="syncing === row.id" type="button" @click="syncPlan(row)">
+                  {{ (row.level || "集团级") === "集团级" ? "同步为公司级计划" : "同步为集团级计划" }}
+                </button>
+              </span>
+            </div>
+          </div>
+        </section>
+        <div class="detail-note"><b>备注</b>{{ row.remark || "暂无备注" }}</div>
+      </template>
+    </RecordTable>
   </div>
 </template>

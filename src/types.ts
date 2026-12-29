@@ -32,6 +32,7 @@ export interface Project {
 export interface Issue {
   id: number;
   year: string;
+  seqNo: number;
   description: string;
   category: string;
   unit: string;
@@ -45,6 +46,7 @@ export interface Issue {
 export interface Plan {
   id: number;
   year: string;
+  seqNo: number;
   name: string;
   level: string;
   parentId: number | null;
@@ -60,6 +62,7 @@ export interface Plan {
 export interface Regulation {
   id: number;
   year: string;
+  seqNo: number;
   title: string;
   category: string;
   docNo: string;
@@ -76,6 +79,18 @@ export interface AllData {
 }
 
 export type TableKey = "projects" | "issues" | "plans" | "regulations";
+
+/** 表格列定义：key 同时用于单元格插槽名 cell-<key> */
+export interface TableColumn {
+  key: string;
+  label: string;
+  /** 基准列宽（如 "120px"），作为按比例分配的权重；不填时名称类列默认 260、其余默认 120 */
+  width?: string;
+  align?: "left" | "right" | "center";
+  /** 锁定列不可在「列展示」中隐藏（序号、名称、操作） */
+  locked?: boolean;
+  defaultHidden?: boolean;
+}
 
 export interface RowError {
   row: number;

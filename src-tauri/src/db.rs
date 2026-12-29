@@ -140,6 +140,21 @@ fn migrate(conn: &Connection) -> Result<(), String> {
         conn.execute_batch("PRAGMA user_version = 4;")
             .map_err(|e| format!("写入数据库版本失败：{e}"))?;
     }
+    if version < 5 {
+        // v5：计划/问题/法规增加系统序号（审计项目沿用已有 seq 列），旧数据按 id 顺序补号
+        for sql in [
+            "ALTER TABLE plans ADD COLUMN seq_no INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE issues ADD COLUMN seq_no INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE regulations ADD COLUMN seq_no INTEGER NOT NULL DEFAULT 0",
+        ] {
+            conn.execute_batch(sql)
+                .map_err(|e| format!("升级数据表失败：{e}"))?;
+        }
+        fill_missing_seq_no(conn)?;
+        backfill_project_seq(conn)?;
+        conn.execute_batch("PRAGMA user_version = 5;")
+            .map_err(|e| format!("写入数据库版本失败：{e}"))?;
+    }
     Ok(())
 }
 
@@ -218,8 +233,109 @@ pub fn backfill_years(conn: &Connection) -> Result<(), String> {
     Ok(())
 }
 
-/* ---------------- 查询 ---------------- */
+/* ---------------- 序号 ---------------- */
 
+/// 为缺少序号的计划/问题/法规按 id 顺序补号（v5 迁移与旧备份恢复共用）
+pub fn fill_missing_seq_no(conn: &Connection) -> Result<(), String> {
+    for table in ["plans", "issues", "regulations"] {
+        let mut next: i64 = conn
+            .query_row(
+                &format!("SELECT COALESCE(MAX(seq_no), 0) FROM {table}"),
+                [],
+                |r| r.get(0),
+            )
+            .map_err(|e| format!("补写序号失败：{e}"))?;
+        let ids: Vec<i64> = {
+            let mut stmt = conn
+                .prepare(&format!(
+                    "SELECT id FROM {table} WHERE seq_no <= 0 ORDER BY id ASC"
+                ))
+                .map_err(|e| format!("补写序号失败：{e}"))?;
+            let rows = stmt
+                .query_map([], |r| r.get::<_, i64>(0))
+                .map_err(|e| format!("补写序号失败：{e}"))?;
+            let mut out = Vec::new();
+            for row in rows {
+                out.push(row.map_err(e2s)?);
+            }
+            out
+        };
+        for id in ids {
+            next += 1;
+            conn.execute(
+                &format!("UPDATE {table} SET seq_no = ?1 WHERE id = ?2"),
+                params![next, id],
+            )
+            .map_err(|e| format!("补写序号失败：{e}"))?;
+        }
+    }
+    Ok(())
+}
+
+/// 审计项目序号为空时从当前最大数字序号往后补号，已有值保持不变
+pub fn backfill_project_seq(conn: &Connection) -> Result<(), String> {
+    let mut next: i64 = conn
+        .query_row(
+            "SELECT COALESCE(MAX(CAST(seq AS INTEGER)), 0) FROM projects",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .map_err(|e| format!("补写序号失败：{e}"))?;
+    let rows: Vec<(i64, String)> = {
+        let mut stmt = conn
+            .prepare("SELECT id, seq FROM projects ORDER BY id ASC")
+            .map_err(|e| format!("补写序号失败：{e}"))?;
+        let mapped = stmt
+            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
+            .map_err(|e| format!("补写序号失败：{e}"))?;
+        let mut out = Vec::new();
+        for row in mapped {
+            out.push(row.map_err(e2s)?);
+        }
+        out
+    };
+    for (id, seq) in rows {
+        let trimmed = seq.trim();
+        if trimmed.is_empty() {
+            next += 1;
+            conn.execute(
+                "UPDATE projects SET seq = ?1 WHERE id = ?2",
+                params![next.to_string(), id],
+            )
+            .map_err(|e| format!("补写序号失败：{e}"))?;
+        } else if let Ok(n) = trimmed.parse::<i64>() {
+            next = next.max(n);
+        }
+    }
+    Ok(())
+}
+
+/// 计划/问题/法规的下一个序号（当前最大号 +1）
+fn next_seq_no(conn: &Connection, table: &str) -> Result<i64, String> {
+    conn.query_row(
+        &format!("SELECT COALESCE(MAX(seq_no), 0) + 1 FROM {table}"),
+        [],
+        |r| r.get(0),
+    )
+    .map_err(|e| format!("生成序号失败：{e}"))
+}
+
+/// 审计项目的下一个序号：取「最大数字序号」与「记录数」的较大值 +1，非数字序号不计入
+fn next_project_seq(conn: &Connection) -> Result<String, String> {
+    let max_numeric: i64 = conn
+        .query_row(
+            "SELECT COALESCE(MAX(CAST(seq AS INTEGER)), 0) FROM projects",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(|e| format!("生成序号失败：{e}"))?;
+    let count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM projects", [], |r| r.get(0))
+        .map_err(|e| format!("生成序号失败：{e}"))?;
+    Ok((max_numeric.max(count) + 1).to_string())
+}
+
+/* ---------------- 查询 ---------------- */
 pub fn load_all(conn: &Connection) -> Result<AllData, String> {
     let projects = load_projects(conn)?;
     let issues = load_issues(conn)?;
@@ -287,7 +403,7 @@ fn load_projects(conn: &Connection) -> Result<Vec<Project>, String> {
 fn load_issues(conn: &Connection) -> Result<Vec<Issue>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT id, description, category, unit, status, found_date, due_date, close_date, remark, year
+            "SELECT id, description, category, unit, status, found_date, due_date, close_date, remark, year, seq_no
              FROM issues ORDER BY id ASC",
         )
         .map_err(e2s)?;
@@ -296,6 +412,7 @@ fn load_issues(conn: &Connection) -> Result<Vec<Issue>, String> {
             Ok(Issue {
                 id: r.get("id")?,
                 year: r.get("year")?,
+                seq_no: r.get("seq_no")?,
                 description: r.get("description")?,
                 category: r.get("category")?,
                 unit: r.get("unit")?,
@@ -317,7 +434,7 @@ fn load_issues(conn: &Connection) -> Result<Vec<Issue>, String> {
 fn load_plans(conn: &Connection) -> Result<Vec<Plan>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT id, name, plan_level, audit_type, audited_unit, owner, start_date, end_date, status, remark, year, parent_id
+            "SELECT id, name, plan_level, audit_type, audited_unit, owner, start_date, end_date, status, remark, year, parent_id, seq_no
              FROM plans ORDER BY id ASC",
         )
         .map_err(e2s)?;
@@ -326,6 +443,7 @@ fn load_plans(conn: &Connection) -> Result<Vec<Plan>, String> {
             Ok(Plan {
                 id: r.get("id")?,
                 year: r.get("year")?,
+                seq_no: r.get("seq_no")?,
                 name: r.get("name")?,
                 level: r.get("plan_level")?,
                 parent_id: r.get("parent_id")?,
@@ -349,7 +467,7 @@ fn load_plans(conn: &Connection) -> Result<Vec<Plan>, String> {
 fn load_regulations(conn: &Connection) -> Result<Vec<Regulation>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT id, title, category, doc_no, summary, url, updated_date, year
+            "SELECT id, title, category, doc_no, summary, url, updated_date, year, seq_no
              FROM regulations ORDER BY id ASC",
         )
         .map_err(e2s)?;
@@ -358,6 +476,7 @@ fn load_regulations(conn: &Connection) -> Result<Vec<Regulation>, String> {
             Ok(Regulation {
                 id: r.get("id")?,
                 year: r.get("year")?,
+                seq_no: r.get("seq_no")?,
                 title: r.get("title")?,
                 category: r.get("category")?,
                 doc_no: r.get("doc_no")?,
@@ -377,6 +496,14 @@ fn load_regulations(conn: &Connection) -> Result<Vec<Regulation>, String> {
 /* ---------------- 项目 ---------------- */
 
 pub fn insert_project(conn: &Connection, p: &Project) -> Result<i64, String> {
+    // 序号留空时自动接号，避免手工录入出现空号
+    let generated;
+    let seq: &str = if p.seq.trim().is_empty() {
+        generated = next_project_seq(conn)?;
+        &generated
+    } else {
+        p.seq.as_str()
+    };
     conn.execute(
         "INSERT INTO projects (seq, name, report_no, business_mode, audit_type, status, audited, manager, accountant,
             chief, plan_id, contract_amount, settlement_amount, mgmt_fee_rate, mgmt_fee_payable, salary_payable,
@@ -384,7 +511,7 @@ pub fn insert_project(conn: &Connection, p: &Project) -> Result<i64, String> {
             report_date, submit_date, decision_date, remark, year)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27)",
         params![
-            p.seq,
+            seq,
             p.name,
             p.report_no,
             p.business_mode,
@@ -419,7 +546,7 @@ pub fn insert_project(conn: &Connection, p: &Project) -> Result<i64, String> {
 
 pub fn update_project(conn: &Connection, p: &Project) -> Result<(), String> {
     conn.execute(
-        "UPDATE projects SET seq=?1, name=?2, report_no=?3, business_mode=?4, audit_type=?5, status=?6, audited=?7,
+        "UPDATE projects SET seq=CASE WHEN TRIM(?1) = '' THEN seq ELSE ?1 END, name=?2, report_no=?3, business_mode=?4, audit_type=?5, status=?6, audited=?7,
             manager=?8, accountant=?9, chief=?10, plan_id=?11, contract_amount=?12, settlement_amount=?13,
             mgmt_fee_rate=?14, mgmt_fee_payable=?15, salary_payable=?16, paid_total=?17, book_profit=?18,
             profit_loss=?19, risk_deposit_payable=?20, risk_deposit_paid=?21, handover_date=?22, report_date=?23,
@@ -463,10 +590,12 @@ pub fn update_project(conn: &Connection, p: &Project) -> Result<(), String> {
 /* ---------------- 问题 ---------------- */
 
 pub fn insert_issue(conn: &Connection, i: &Issue) -> Result<i64, String> {
+    let seq_no = next_seq_no(conn, "issues")?;
     conn.execute(
-        "INSERT INTO issues (description, category, unit, status, found_date, due_date, close_date, remark, year)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+        "INSERT INTO issues (seq_no, description, category, unit, status, found_date, due_date, close_date, remark, year)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
         params![
+            seq_no,
             i.description,
             i.category,
             i.unit,
@@ -507,10 +636,12 @@ pub fn update_issue(conn: &Connection, i: &Issue) -> Result<(), String> {
 /* ---------------- 计划 ---------------- */
 
 pub fn insert_plan(conn: &Connection, p: &Plan) -> Result<i64, String> {
+    let seq_no = next_seq_no(conn, "plans")?;
     conn.execute(
-        "INSERT INTO plans (name, plan_level, audit_type, audited_unit, owner, start_date, end_date, status, remark, year, parent_id)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+        "INSERT INTO plans (seq_no, name, plan_level, audit_type, audited_unit, owner, start_date, end_date, status, remark, year, parent_id)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
         params![
+            seq_no,
             p.name,
             p.level,
             p.audit_type,
@@ -555,10 +686,12 @@ pub fn update_plan(conn: &Connection, p: &Plan) -> Result<(), String> {
 /* ---------------- 法规 ---------------- */
 
 pub fn insert_regulation(conn: &Connection, r: &Regulation) -> Result<i64, String> {
+    let seq_no = next_seq_no(conn, "regulations")?;
     conn.execute(
-        "INSERT INTO regulations (title, category, doc_no, summary, url, updated_date, year)
-         VALUES (?1,?2,?3,?4,?5,?6,?7)",
+        "INSERT INTO regulations (seq_no, title, category, doc_no, summary, url, updated_date, year)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
         params![
+            seq_no,
             r.title,
             r.category,
             r.doc_no,
@@ -705,6 +838,14 @@ pub fn save_regulation(conn: &mut Connection, r: &Regulation) -> Result<i64, Str
 /* ---------------- 删除 / 一键办结 ---------------- */
 
 pub fn delete_record(conn: &mut Connection, table: &str, id: i64) -> Result<(), String> {
+    delete_records(conn, table, &[id])
+}
+
+/// 批量删除：单事务内逐条删除；删计划时解除项目与子计划关联，规则与单条删除一致
+pub fn delete_records(conn: &mut Connection, table: &str, ids: &[i64]) -> Result<(), String> {
+    if ids.is_empty() {
+        return Ok(());
+    }
     let sql = match table {
         "projects" => "DELETE FROM projects WHERE id = ?1",
         "issues" => "DELETE FROM issues WHERE id = ?1",
@@ -713,27 +854,35 @@ pub fn delete_record(conn: &mut Connection, table: &str, id: i64) -> Result<(), 
         _ => return Err(format!("未知的数据类型：{table}")),
     };
     let tx = conn.transaction().map_err(e2s)?;
-    let mut parent_id: Option<i64> = None;
-    // 删除计划时解除项目关联与子计划关联，避免残留指向已删除计划的关联字段
-    if table == "plans" {
-        parent_id = tx
-            .query_row(
-                "SELECT parent_id FROM plans WHERE id = ?1",
-                params![id],
-                |r| r.get::<_, Option<i64>>(0),
-            )
-            .optional()
-            .map_err(|e| format!("读取计划关联失败：{e}"))?
-            .flatten();
-        tx.execute("UPDATE projects SET plan_id = NULL WHERE plan_id = ?1", params![id])
-            .map_err(|e| format!("解除项目关联失败：{e}"))?;
-        tx.execute("UPDATE plans SET parent_id = NULL WHERE parent_id = ?1", params![id])
-            .map_err(|e| format!("解除计划关联失败：{e}"))?;
+    let mut parents: HashSet<i64> = HashSet::new();
+    for &id in ids {
+        if table == "plans" {
+            // 记录所属公司级计划，删除完成后统一判断是否需要联动置为已完成
+            let parent_id = tx
+                .query_row(
+                    "SELECT parent_id FROM plans WHERE id = ?1",
+                    params![id],
+                    |r| r.get::<_, Option<i64>>(0),
+                )
+                .optional()
+                .map_err(|e| format!("读取计划关联失败：{e}"))?
+                .flatten();
+            if let Some(pid) = parent_id {
+                parents.insert(pid);
+            }
+            tx.execute("UPDATE projects SET plan_id = NULL WHERE plan_id = ?1", params![id])
+                .map_err(|e| format!("解除项目关联失败：{e}"))?;
+            tx.execute("UPDATE plans SET parent_id = NULL WHERE parent_id = ?1", params![id])
+                .map_err(|e| format!("解除计划关联失败：{e}"))?;
+        }
+        tx.execute(sql, params![id])
+            .map_err(|e| format!("删除失败：{e}"))?;
     }
-    tx.execute(sql, params![id])
-        .map_err(|e| format!("删除失败：{e}"))?;
-    // 删除子计划后，所属公司级计划若剩余子计划全部完成则自动完成
-    if let Some(pid) = parent_id {
+    for pid in parents {
+        // 父计划本身也在本次删除范围内时无需再同步状态
+        if ids.contains(&pid) {
+            continue;
+        }
         sync_plan_parent_impl(&tx, pid)?;
     }
     tx.commit().map_err(e2s)?;

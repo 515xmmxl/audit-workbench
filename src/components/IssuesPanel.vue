@@ -5,11 +5,25 @@ import { api } from "../api";
 import { exportExcel, pickImportExcel } from "../excelActions";
 import { ISSUE_STATUS } from "../options";
 import { issueStats, matchYear, optionValues, reload, store, ui } from "../store";
-import type { Issue } from "../types";
+import type { Issue, TableColumn } from "../types";
 import { daysDiff, errText, fmtDate, statusClass } from "../utils";
+import RecordTable from "./RecordTable.vue";
 
 const q = ref("");
 const filter = ref("");
+const tableRef = ref<InstanceType<typeof RecordTable> | null>(null);
+
+const columns: TableColumn[] = [
+  { key: "seq", label: "序号", width: "64px", locked: true, align: "center" },
+  { key: "description", label: "问题描述", locked: true },
+  { key: "category", label: "问题分类", width: "110px" },
+  { key: "unit", label: "责任单位", width: "140px" },
+  { key: "status", label: "销号状态", width: "100px", align: "center" },
+  { key: "foundDate", label: "发现日期", width: "110px", align: "center" },
+  { key: "dueDate", label: "整改期限", width: "150px", align: "center" },
+  { key: "closeDate", label: "销号日期", width: "110px", align: "center", defaultHidden: true },
+  { key: "actions", label: "操作", width: "100px", locked: true, align: "center" },
+];
 
 const rows = computed<Issue[]>(() => {
   const kw = q.value.trim().toLowerCase();
@@ -24,16 +38,7 @@ const rows = computed<Issue[]>(() => {
       }
       return true;
     })
-    .sort((a, b) => {
-      const da = a.status === "已销号" ? 1 : 0;
-      const db = b.status === "已销号" ? 1 : 0;
-      if (da !== db) return da - db;
-      const x = fmtDate(a.dueDate);
-      const y = fmtDate(b.dueDate);
-      if (!x) return 1;
-      if (!y) return -1;
-      return x < y ? -1 : x > y ? 1 : 0;
-    });
+    .sort((a, b) => b.seqNo - a.seqNo || b.id - a.id);
 });
 
 function isOverdue(r: Issue): boolean {
@@ -42,34 +47,12 @@ function isOverdue(r: Issue): boolean {
   return diff !== null && diff < 0;
 }
 
-const selected = ref<number[]>([]);
-
-function onToggleSelect(id: number, e: Event) {
-  const checked = (e.target as HTMLInputElement).checked;
-  if (checked) {
-    if (!selected.value.includes(id)) selected.value.push(id);
-  } else {
-    selected.value = selected.value.filter((x) => x !== id);
-  }
-}
-
-const selectedVisible = computed(() => {
-  const ids = new Set(rows.value.map((r) => r.id));
-  return selected.value.filter((id) => ids.has(id));
-});
-
-async function onBatchClose() {
-  const ids = selectedVisible.value;
-  if (!ids.length) {
-    await message("请先勾选要销号的问题（卡片标题前的复选框）", {
-      title: "批量销号",
-      kind: "warning",
-    });
-    return;
-  }
+/** 批量销号：所选问题一次性置为已销号，销号日期记为当天 */
+async function onBatchClose(ids: number[]) {
+  if (!ids.length) return;
   try {
     await api.closeIssues(ids);
-    selected.value = [];
+    tableRef.value?.clearSelection();
     await reload();
     await message(`已批量销号 ${ids.length} 条问题（销号日期为今天）。`, {
       title: "批量销号",
@@ -122,26 +105,27 @@ async function onDelete(r: Issue) {
     </div>
 
     <div class="toolbar">
-      <input v-model="q" class="search" placeholder="搜索问题描述 / 责任单位" type="search" />
-      <select v-model="filter">
-        <option value="">全部</option>
-        <option v-for="s in optionValues('issueStatus', ISSUE_STATUS)" :key="s" :value="s">{{ s }}</option>
-      </select>
-      <button class="btn btn-ghost" title="将勾选的问题批量销号（销号日期为今天）" @click="onBatchClose">
-        批量销号{{ selectedVisible.length ? `（${selectedVisible.length}）` : "" }}
-      </button>
-      <button class="btn btn-ghost" title="导入问题整改（重复覆盖、新行追加）" @click="pickImportExcel('issues')">
-        导入 Excel
-      </button>
-      <button class="btn btn-ghost" title="导出当前问题整改（按问题分类分工作表）" @click="exportExcel('issues')">
-        导出 Excel
-      </button>
-      <button class="btn btn-primary" @click="openAdd">
-        <svg fill="none" height="16" viewBox="0 0 24 24" width="16">
-          <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-linecap="round" stroke-width="2" />
-        </svg>
-        新增问题
-      </button>
+      <div class="filter-group">
+        <input v-model="q" class="search" placeholder="搜索问题描述 / 责任单位" type="search" />
+        <select v-model="filter">
+          <option value="">全部销号状态</option>
+          <option v-for="s in optionValues('issueStatus', ISSUE_STATUS)" :key="s" :value="s">{{ s }}</option>
+        </select>
+      </div>
+      <div class="toolbar-actions">
+        <button class="btn btn-ghost" title="导入问题整改（重复覆盖、新行追加）" @click="pickImportExcel('issues')">
+          导入 Excel
+        </button>
+        <button class="btn btn-ghost" title="导出当前问题整改（按问题分类分工作表）" @click="exportExcel('issues')">
+          导出 Excel
+        </button>
+        <button class="btn btn-primary" @click="openAdd">
+          <svg fill="none" height="16" viewBox="0 0 24 24" width="16">
+            <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-linecap="round" stroke-width="2" />
+          </svg>
+          新增问题
+        </button>
+      </div>
     </div>
 
     <div class="local-hint">
@@ -160,47 +144,59 @@ async function onDelete(r: Issue) {
           stroke-width="1.8"
         />
       </svg>
-      数据保存在本机 SQLite 数据库，不上传云端；启动时自动备份
+      数据保存在本机 SQLite 数据库，不上传云端；关闭软件时自动备份
     </div>
 
-    <div class="rec-list">
-      <div v-if="rows.length === 0" class="empty" style="grid-column: 1 / -1">
-        <div class="empty-title">暂无问题</div>
-        <div class="empty-hint">点击右上角「新增问题」录入审计发现</div>
-      </div>
-      <div v-for="r in rows" :key="r.id" class="rec-card" :class="{ checked: selected.includes(r.id) }">
-        <div class="rec-head">
-          <label class="rec-check-wrap">
-            <input
-              :checked="selected.includes(r.id)"
-              class="rec-check"
-              type="checkbox"
-              @change="onToggleSelect(r.id, $event)"
-            />
-            <span class="rec-title">{{ r.description }}</span>
-          </label>
-          <span class="pill" :class="statusClass(r.status)">{{ r.status }}</span>
+    <RecordTable
+      ref="tableRef"
+      :columns="columns"
+      :rows="rows"
+      empty-hint="点击右上角「新增问题」录入审计发现"
+      empty-title="暂无问题"
+      entity-label="问题"
+      kind="issues"
+      storage-key="issues"
+    >
+      <template #cell-seq="{ row }"><span class="seq-cell">{{ row.seqNo }}</span></template>
+      <template #cell-description="{ row }"><span :title="row.description">{{ row.description }}</span></template>
+      <template #cell-category="{ row }">{{ row.category || "-" }}</template>
+      <template #cell-unit="{ row }">{{ row.unit || "-" }}</template>
+      <template #cell-status="{ row }">
+        <span class="pill" :class="statusClass(row.status)">{{ row.status }}</span>
+      </template>
+      <template #cell-foundDate="{ row }">{{ fmtDate(row.foundDate) || "-" }}</template>
+      <template #cell-dueDate="{ row }">
+        <span :class="isOverdue(row) ? 'text-red' : ''">
+          {{ fmtDate(row.dueDate) || "-" }}{{ isOverdue(row) ? "（逾期）" : "" }}
+        </span>
+      </template>
+      <template #cell-closeDate="{ row }">
+        <span v-if="row.status === '已销号'" class="text-green">{{ fmtDate(row.closeDate) || "-" }}</span>
+        <span v-else>-</span>
+      </template>
+      <template #cell-actions="{ row }">
+        <div class="row-actions">
+          <button class="link-btn" type="button" @click="openEdit(row)">编辑</button>
+          <button class="link-btn danger" type="button" @click="onDelete(row)">删除</button>
         </div>
-        <div class="rec-meta">
-          <span><span class="k">分类</span> {{ r.category || "-" }}</span>
-          <span><span class="k">责任单位</span> {{ r.unit || "-" }}</span>
-        </div>
-        <div class="rec-meta">
-          <span><span class="k">发现</span> {{ fmtDate(r.foundDate) || "-" }}</span>
-          <span :class="isOverdue(r) ? 'text-red' : ''">
-            <span class="k">整改期限</span> {{ fmtDate(r.dueDate) || "-"
-            }}{{ isOverdue(r) ? "（逾期）" : "" }}
-          </span>
-          <span v-if="r.status === '已销号'" class="text-green">
-            <span class="k">销号</span> {{ fmtDate(r.closeDate) }}
-          </span>
-        </div>
-        <div v-if="r.remark" class="rec-note">{{ r.remark }}</div>
-        <div class="rec-actions">
-          <button class="btn btn-ghost btn-sm" @click="openEdit(r)">编辑</button>
-          <button class="btn btn-danger-ghost btn-sm" @click="onDelete(r)">删除</button>
-        </div>
-      </div>
-    </div>
+      </template>
+      <template #batch-actions="{ ids }">
+        <button class="btn btn-ghost btn-sm" type="button" @click="onBatchClose(ids)">批量销号</button>
+      </template>
+      <template #expand="{ row }">
+        <section>
+          <div class="detail-sec-title">问题与整改详情</div>
+          <div class="detail-grid">
+            <div class="detail-item"><span class="detail-label">年度</span><span class="detail-value">{{ row.year || "-" }}</span></div>
+            <div class="detail-item"><span class="detail-label">问题分类</span><span class="detail-value">{{ row.category || "-" }}</span></div>
+            <div class="detail-item"><span class="detail-label">责任单位</span><span class="detail-value">{{ row.unit || "-" }}</span></div>
+            <div class="detail-item"><span class="detail-label">发现日期</span><span class="detail-value">{{ fmtDate(row.foundDate) || "-" }}</span></div>
+            <div class="detail-item"><span class="detail-label">整改期限</span><span class="detail-value">{{ fmtDate(row.dueDate) || "-" }}</span></div>
+            <div class="detail-item"><span class="detail-label">销号日期</span><span class="detail-value">{{ fmtDate(row.closeDate) || "-" }}</span></div>
+          </div>
+        </section>
+        <div class="detail-note"><b>备注</b>{{ row.remark || "暂无备注" }}</div>
+      </template>
+    </RecordTable>
   </div>
 </template>

@@ -63,6 +63,12 @@ pub fn delete_record(state: State<'_, AppState>, table: String, id: i64) -> Resu
 }
 
 #[tauri::command]
+pub fn delete_records(state: State<'_, AppState>, table: String, ids: Vec<i64>) -> Result<(), String> {
+    let mut conn = lock_db(&state)?;
+    db::delete_records(&mut conn, &table, &ids)
+}
+
+#[tauri::command]
 pub fn close_issue(state: State<'_, AppState>, id: i64) -> Result<(), String> {
     let mut conn = lock_db(&state)?;
     db::close_issue(&mut conn, id)

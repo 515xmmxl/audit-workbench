@@ -184,12 +184,18 @@ fn has_column(conn: &Connection, schema: &str, table: &str, column: &str) -> Res
     Ok(false)
 }
 
-/// 复制四张业务表：兼容旧版备份/迁移包缺少 year、parent_id 列的情况
+/// 复制四张业务表：兼容旧版备份/迁移包缺少 year、parent_id、seq_no 列的情况
 fn copy_business_tables(tx: &Connection, schema: &str) -> Result<(), String> {
     let has_year = has_column(tx, schema, "projects", "year")?;
     let has_parent = has_column(tx, schema, "plans", "parent_id")?;
+    let has_plan_seq = has_column(tx, schema, "plans", "seq_no")?;
+    let has_issue_seq = has_column(tx, schema, "issues", "seq_no")?;
+    let has_reg_seq = has_column(tx, schema, "regulations", "seq_no")?;
     let year_expr = if has_year { "year" } else { "''" };
     let parent_expr = if has_parent { "parent_id" } else { "NULL" };
+    let plan_seq_expr = if has_plan_seq { "seq_no" } else { "0" };
+    let issue_seq_expr = if has_issue_seq { "seq_no" } else { "0" };
+    let reg_seq_expr = if has_reg_seq { "seq_no" } else { "0" };
 
     let project_cols = "id, seq, name, report_no, business_mode, audit_type, status, audited, manager, accountant,
         chief, plan_id, contract_amount, settlement_amount, mgmt_fee_rate, mgmt_fee_payable, salary_payable,
@@ -205,9 +211,9 @@ fn copy_business_tables(tx: &Connection, schema: &str) -> Result<(), String> {
          DELETE FROM plans;
          DELETE FROM regulations;
          INSERT INTO projects ({project_cols}, year) SELECT {project_cols}, {year_expr} FROM {schema}.projects;
-         INSERT INTO issues ({issue_cols}, year) SELECT {issue_cols}, {year_expr} FROM {schema}.issues;
-         INSERT INTO plans ({plan_cols}, year, parent_id) SELECT {plan_cols}, {year_expr}, {parent_expr} FROM {schema}.plans;
-         INSERT INTO regulations ({reg_cols}, year) SELECT {reg_cols}, {year_expr} FROM {schema}.regulations;"
+         INSERT INTO issues ({issue_cols}, year, seq_no) SELECT {issue_cols}, {year_expr}, {issue_seq_expr} FROM {schema}.issues;
+         INSERT INTO plans ({plan_cols}, year, parent_id, seq_no) SELECT {plan_cols}, {year_expr}, {parent_expr}, {plan_seq_expr} FROM {schema}.plans;
+         INSERT INTO regulations ({reg_cols}, year, seq_no) SELECT {reg_cols}, {year_expr}, {reg_seq_expr} FROM {schema}.regulations;"
     );
     tx.execute_batch(&sql)
         .map_err(|e| format!("恢复数据失败：{e}"))?;
@@ -215,6 +221,11 @@ fn copy_business_tables(tx: &Connection, schema: &str) -> Result<(), String> {
     if !has_year {
         crate::db::backfill_years(tx)?;
     }
+    // 旧版备份/迁移包没有序号：按 id 顺序补号，避免列表按序号排序时错乱
+    if !(has_plan_seq && has_issue_seq && has_reg_seq) {
+        crate::db::fill_missing_seq_no(tx)?;
+    }
+    crate::db::backfill_project_seq(tx)?;
     Ok(())
 }
 

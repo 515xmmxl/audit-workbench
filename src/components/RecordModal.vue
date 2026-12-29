@@ -289,6 +289,8 @@ async function onSubmit() {
       const record: Issue = {
         id: ifm.id,
         year: ifm.year,
+        // 序号由后端分配（新增取最大号+1，编辑时保持原值）
+        seqNo: 0,
         description: ifm.description.trim(),
         category: ifm.category,
         unit: ifm.unit.trim(),
@@ -304,6 +306,8 @@ async function onSubmit() {
       const record: Plan = {
         id: plf.id,
         year: plf.year,
+        // 序号由后端分配（新增取最大号+1，编辑时保持原值）
+        seqNo: 0,
         name: plf.name.trim(),
         level: plf.level,
         parentId: plf.level === "集团级" && plf.parentId ? Number(plf.parentId) : null,
@@ -321,6 +325,8 @@ async function onSubmit() {
       const record: Regulation = {
         id: rf.id,
         year: rf.year,
+        // 序号由后端分配（新增取最大号+1，编辑时保持原值）
+        seqNo: 0,
         title: rf.title.trim(),
         category: rf.category,
         docNo: rf.docNo.trim(),
@@ -342,7 +348,7 @@ async function onSubmit() {
 
 <template>
   <div class="modal-overlay" :class="{ open: !!ui.modal }" @click.self="close">
-    <div class="modal-card">
+    <div class="modal-card wide">
       <div class="modal-head">
         <h3>{{ title }}</h3>
         <button class="modal-close" type="button" @click="close">×</button>
@@ -353,7 +359,7 @@ async function onSubmit() {
           <YearSelect v-model="pf.year" />
           <div class="fg">基本信息</div>
           <div class="form-row">
-            <label>序号<input v-model="pf.seq" placeholder="如：1" type="text" /></label>
+            <label>序号<input v-model="pf.seq" placeholder="留空自动编号" type="text" /></label>
             <label><span class="req">项目名称</span><input v-model="pf.name" placeholder="如：XX公司2026年度经济责任审计" required type="text" /></label>
           </div>
           <div class="form-row">

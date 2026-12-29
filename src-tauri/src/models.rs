@@ -79,6 +79,8 @@ pub struct Issue {
     #[serde(default)]
     pub year: String,
     #[serde(default)]
+    pub seq_no: i64,
+    #[serde(default)]
     pub description: String,
     #[serde(default)]
     pub category: String,
@@ -103,6 +105,8 @@ pub struct Plan {
     pub id: i64,
     #[serde(default)]
     pub year: String,
+    #[serde(default)]
+    pub seq_no: i64,
     #[serde(default)]
     pub name: String,
     #[serde(default)]
@@ -132,6 +136,8 @@ pub struct Regulation {
     pub id: i64,
     #[serde(default)]
     pub year: String,
+    #[serde(default)]
+    pub seq_no: i64,
     #[serde(default)]
     pub title: String,
     #[serde(default)]

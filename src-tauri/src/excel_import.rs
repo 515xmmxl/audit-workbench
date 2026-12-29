@@ -125,7 +125,7 @@ fn parse_projects(
         let excel_row = (idx + 1) as u32;
         let mut msgs: Vec<String> = Vec::new();
         let mut d = Project::default();
-        d.seq = cell_of(&map, row, "序号");
+        // 「序号」由系统自动接号，导入文件中的序号不写库，避免与已有序号冲突
         d.name = cell_of(&map, row, "项目名称");
         if d.name.is_empty() {
             msgs.push("项目名称不能为空".into());

@@ -116,7 +116,7 @@ npm run tauri build    # 本地打包（需 Rust + MSVC，产物在 src-tauri/ta
 > 同一版本号不能重复发布：若 Release 已存在，工作流会直接报错退出，请使用更大的版本号。
 > 安装包内的应用名（窗口标题、开始菜单快捷方式）仍为中文「内审工作台」；只有发布资产文件名使用英文，便于下载与自动更新识别。
 
-更新端点由 CI 动态替换为当前仓库的 `releases/latest/download/latest.json`，**无需手动改仓库地址**。
+更新端点由 CI 动态生成，**无需手动改仓库地址**：GitHub 使用 `releases/latest/download/latest.json`；配置 Gitee 镜像后额外启用 `releases/download/stable/latest.json` 并优先读取，失败时自动回退 GitHub。
 
 ### 3. 后续扩展 macOS / Linux
 

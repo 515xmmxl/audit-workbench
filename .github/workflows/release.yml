@@ -104,7 +104,8 @@ jobs:
           GITEE_REPO: ${{ vars.GITEE_REPO }}
         run: |
           # 配置了 Gitee 镜像时优先走 Gitee（国内更快），非 2XX 时 Tauri 自动回退 GitHub
-          node -e "const fs=require('fs');const p='src-tauri/tauri.conf.json';const j=JSON.parse(fs.readFileSync(p,'utf8'));const endpoints=['https://github.com/'+process.env.GITHUB_REPOSITORY+'/releases/latest/download/latest.json'];if(process.env.GITEE_OWNER){const repo=process.env.GITEE_REPO||process.env.GITHUB_REPOSITORY.split('/')[1];endpoints.unshift('https://gitee.com/'+process.env.GITEE_OWNER+'/'+repo+'/releases/latest/download/latest.json');}j.plugins.updater.endpoints=endpoints;fs.writeFileSync(p,JSON.stringify(j,null,2));console.log('更新端点: '+endpoints.join(' | '));"
+          # Gitee 不支持 releases/latest/download 别名，改为读取固定 stable 发行版上的 latest.json
+          node -e "const fs=require('fs');const p='src-tauri/tauri.conf.json';const j=JSON.parse(fs.readFileSync(p,'utf8'));const endpoints=['https://github.com/'+process.env.GITHUB_REPOSITORY+'/releases/latest/download/latest.json'];if(process.env.GITEE_OWNER){const repo=process.env.GITEE_REPO||process.env.GITHUB_REPOSITORY.split('/')[1];endpoints.unshift('https://gitee.com/'+process.env.GITEE_OWNER+'/'+repo+'/releases/download/stable/latest.json');}j.plugins.updater.endpoints=endpoints;fs.writeFileSync(p,JSON.stringify(j,null,2));console.log('更新端点: '+endpoints.join(' | '));"
 
       - name: 构建安装包并签名
         env:
@@ -231,7 +232,37 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "上传 Gitee 附件失败：$($f.Name)" }
             Write-Host "已上传 Gitee 附件：$($f.Name)"
           }
-          Write-Host "Gitee 更新清单地址：https://gitee.com/$owner/$repo/releases/download/$tag/latest.json"
+
+          # 维护固定 stable 发行版承载最新 latest.json，避免依赖 Gitee 不支持的 latest/download 别名
+          $feedTag = "stable"
+          $feedReleaseId = $null
+          foreach ($r in $releases) {
+            if ($r.tag_name -eq $feedTag) { $feedReleaseId = $r.id; break }
+          }
+          if (-not $feedReleaseId) {
+            $feedForm = @(
+              "access_token=$([uri]::EscapeDataString($env:GITEE_TOKEN))",
+              "tag_name=$([uri]::EscapeDataString($feedTag))",
+              "name=$([uri]::EscapeDataString("内审工作台 自动更新源（自动维护，请勿删除）"))",
+              "body=$([uri]::EscapeDataString("此发行版由发布流水线自动维护，仅包含自动更新所需的 latest.json。"))",
+              "target_commitish=$([uri]::EscapeDataString($branch))",
+              "prerelease=false"
+            ) -join "&"
+            $feedCreated = curl.exe -sS -f -X POST "$api/releases" -d $feedForm | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or -not $feedCreated.id) { throw "创建 Gitee 自动更新源失败，请检查 GITEE_TOKEN 权限" }
+            $feedReleaseId = $feedCreated.id
+          }
+          # 先删除旧的 latest.json 再上传本次清单，保证固定地址始终返回最新版本
+          $feedFiles = @(curl.exe -sS -f "$api/releases/$feedReleaseId/attach_files?access_token=$($env:GITEE_TOKEN)&per_page=100" | ConvertFrom-Json)
+          foreach ($att in $feedFiles) {
+            if ($att.name -eq "latest.json") {
+              curl.exe -sS -f -X DELETE "$api/releases/$feedReleaseId/attach_files/$($att.id)?access_token=$($env:GITEE_TOKEN)" | Out-Null
+              if ($LASTEXITCODE -ne 0) { throw "删除 Gitee 自动更新源旧附件失败" }
+            }
+          }
+          curl.exe -sS -f -X POST "$api/releases/$feedReleaseId/attach_files" -F "access_token=$($env:GITEE_TOKEN)" -F "file=@$giteeLatest;filename=latest.json" | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "上传 Gitee 自动更新源 latest.json 失败" }
+          Write-Host "Gitee 更新清单地址：https://gitee.com/$owner/$repo/releases/download/$feedTag/latest.json"
 
   # ============================================================
   # 后续如需 macOS / Linux，可参照上方步骤追加 job

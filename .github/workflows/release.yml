@@ -99,8 +99,12 @@ jobs:
 
       - name: 注入更新端点
         shell: pwsh
+        env:
+          GITEE_OWNER: ${{ vars.GITEE_OWNER }}
+          GITEE_REPO: ${{ vars.GITEE_REPO }}
         run: |
-          node -e "const fs=require('fs');const p='src-tauri/tauri.conf.json';const j=JSON.parse(fs.readFileSync(p,'utf8'));j.plugins.updater.endpoints=['https://github.com/'+process.env.GITHUB_REPOSITORY+'/releases/latest/download/latest.json'];fs.writeFileSync(p,JSON.stringify(j,null,2));"
+          # 配置了 Gitee 镜像时优先走 Gitee（国内更快），非 2XX 时 Tauri 自动回退 GitHub
+          node -e "const fs=require('fs');const p='src-tauri/tauri.conf.json';const j=JSON.parse(fs.readFileSync(p,'utf8'));const endpoints=['https://github.com/'+process.env.GITHUB_REPOSITORY+'/releases/latest/download/latest.json'];if(process.env.GITEE_OWNER){const repo=process.env.GITEE_REPO||process.env.GITHUB_REPOSITORY.split('/')[1];endpoints.unshift('https://gitee.com/'+process.env.GITEE_OWNER+'/'+repo+'/releases/latest/download/latest.json');}j.plugins.updater.endpoints=endpoints;fs.writeFileSync(p,JSON.stringify(j,null,2));console.log('更新端点: '+endpoints.join(' | '));"
 
       - name: 构建安装包并签名
         env:
@@ -157,6 +161,77 @@ jobs:
           }
           $assets = @(Get-ChildItem dist-release | ForEach-Object { $_.FullName })
           gh release create $env:TAG @assets --title "内审工作台 v$($env:VERSION)" --latest --notes-file ".release-work/release-notes.md"
+
+      # 可选镜像：配置 GITEE_TOKEN 与仓库变量 GITEE_OWNER 后自动同步安装包到 Gitee Release
+      # 同步失败不阻断 GitHub 主发布；源码/标签不会自动推送，需另行配置双 remote
+      - name: 同步 Release 到 Gitee
+        shell: pwsh
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITEE_OWNER: ${{ vars.GITEE_OWNER }}
+          GITEE_REPO: ${{ vars.GITEE_REPO }}
+          GITEE_BRANCH: ${{ vars.GITEE_BRANCH }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if (-not $env:GITEE_TOKEN -or -not $env:GITEE_OWNER) {
+            Write-Host "未配置 GITEE_TOKEN 或仓库变量 GITEE_OWNER，跳过 Gitee 同步"
+            exit 0
+          }
+          $owner = $env:GITEE_OWNER
+          $repo = if ($env:GITEE_REPO) { $env:GITEE_REPO } else { $env:GITHUB_REPOSITORY.Split('/')[1] }
+          $branch = if ($env:GITEE_BRANCH) { $env:GITEE_BRANCH } else { "main" }
+          $tag = $env:TAG
+          $title = "内审工作台 v$($env:VERSION)"
+          $asset = "AuditWorkbench_$($env:VERSION)_x64-setup.exe"
+          $api = "https://gitee.com/api/v5/repos/$owner/$repo"
+
+          # Gitee 版更新清单：只替换安装包直链，签名保持不变
+          $latest = Get-Content "dist-release/latest.json" -Raw | ConvertFrom-Json
+          $latest.platforms.'windows-x86_64'.url = "https://gitee.com/$owner/$repo/releases/download/$tag/$asset"
+          $giteeLatest = "dist-release/latest-gitee.json"
+          $latest | ConvertTo-Json -Depth 5 | Set-Content -Path $giteeLatest -Encoding utf8
+
+          # 查找同 tag Release，不存在则创建
+          $releaseId = $null
+          $releases = @(curl.exe -sS -f "$api/releases?access_token=$($env:GITEE_TOKEN)&per_page=100" | ConvertFrom-Json)
+          foreach ($r in $releases) {
+            if ($r.tag_name -eq $tag) { $releaseId = $r.id; break }
+          }
+          if (-not $releaseId) {
+            $notes = if (Test-Path ".release-work/release-notes.md") { (Get-Content ".release-work/release-notes.md" -Raw).Trim() } else { "内审工作台 v$($env:VERSION)" }
+            $form = @(
+              "access_token=$([uri]::EscapeDataString($env:GITEE_TOKEN))",
+              "tag_name=$([uri]::EscapeDataString($tag))",
+              "name=$([uri]::EscapeDataString($title))",
+              "body=$([uri]::EscapeDataString($notes))",
+              "target_commitish=$([uri]::EscapeDataString($branch))",
+              "prerelease=false"
+            ) -join "&"
+            $created = curl.exe -sS -f -X POST "$api/releases" -d $form | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or -not $created.id) { throw "创建 Gitee Release 失败，请检查 GITEE_TOKEN 权限与仓库是否存在" }
+            $releaseId = $created.id
+          }
+
+          # 上传安装包、签名与 Gitee 版 latest.json（已存在则跳过，便于失败重试）
+          $existing = @(curl.exe -sS -f "$api/releases/$releaseId/attach_files?access_token=$($env:GITEE_TOKEN)&per_page=100" | ConvertFrom-Json)
+          $existingNames = @($existing | ForEach-Object { $_.name })
+          $uploads = @(
+            @{ Path = "dist-release/$asset"; Name = $asset },
+            @{ Path = "dist-release/$asset.sig"; Name = "$asset.sig" },
+            @{ Path = $giteeLatest; Name = "latest.json" }
+          )
+          foreach ($f in $uploads) {
+            if ($existingNames -contains $f.Name) {
+              Write-Host "Gitee 附件已存在，跳过：$($f.Name)"
+              continue
+            }
+            if (-not (Test-Path $f.Path)) { throw "缺少待同步文件：$($f.Path)" }
+            curl.exe -sS -f -X POST "$api/releases/$releaseId/attach_files" -F "access_token=$($env:GITEE_TOKEN)" -F "file=@$($f.Path);filename=$($f.Name)" | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "上传 Gitee 附件失败：$($f.Name)" }
+            Write-Host "已上传 Gitee 附件：$($f.Name)"
+          }
+          Write-Host "Gitee 更新清单地址：https://gitee.com/$owner/$repo/releases/download/$tag/latest.json"
 
   # ============================================================
   # 后续如需 macOS / Linux，可参照上方步骤追加 job

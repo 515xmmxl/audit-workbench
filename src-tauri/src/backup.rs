@@ -27,6 +27,7 @@ pub struct MigrationInfo {
     pub issues: i64,
     pub plans: i64,
     pub regulations: i64,
+    pub work_projects: i64,
     pub schema_version: i64,
 }
 
@@ -154,7 +155,7 @@ fn latest_backup_age(dir: &Path) -> Option<Duration> {
     newest.and_then(|t| SystemTime::now().duration_since(t).ok())
 }
 
-/// 恢复到最近一次备份：先给当前库留快照，再用 ATTACH + 事务重建四张表
+/// 恢复到最近一次备份：先给当前库留快照，再用 ATTACH + 事务重建业务表
 pub fn restore_latest(conn: &mut Connection, backup_dir: &Path) -> Result<BackupInfo, String> {
     let src = latest_backup(backup_dir).ok_or_else(|| "暂无可恢复的备份".to_string())?;
     let info = backup_info(conn, &src);
@@ -184,13 +185,27 @@ fn has_column(conn: &Connection, schema: &str, table: &str, column: &str) -> Res
     Ok(false)
 }
 
-/// 复制四张业务表：兼容旧版备份/迁移包缺少 year、parent_id、seq_no 列的情况
+fn has_table(conn: &Connection, schema: &str, table: &str) -> Result<bool, String> {
+    let count: i64 = conn
+        .query_row(
+            &format!(
+                "SELECT COUNT(*) FROM {schema}.sqlite_master WHERE type='table' AND name=?1"
+            ),
+            params![table],
+            |r| r.get(0),
+        )
+        .map_err(|e| format!("读取备份结构失败：{e}"))?;
+    Ok(count > 0)
+}
+
+/// 复制业务表：兼容旧版备份/迁移包缺少 year、parent_id、seq_no 列及工作项目表的情况
 fn copy_business_tables(tx: &Connection, schema: &str) -> Result<(), String> {
     let has_year = has_column(tx, schema, "projects", "year")?;
     let has_parent = has_column(tx, schema, "plans", "parent_id")?;
     let has_plan_seq = has_column(tx, schema, "plans", "seq_no")?;
     let has_issue_seq = has_column(tx, schema, "issues", "seq_no")?;
     let has_reg_seq = has_column(tx, schema, "regulations", "seq_no")?;
+    let has_work_projects = has_table(tx, schema, "work_projects")?;
     let year_expr = if has_year { "year" } else { "''" };
     let parent_expr = if has_parent { "parent_id" } else { "NULL" };
     let plan_seq_expr = if has_plan_seq { "seq_no" } else { "0" };
@@ -210,6 +225,7 @@ fn copy_business_tables(tx: &Connection, schema: &str) -> Result<(), String> {
          DELETE FROM issues;
          DELETE FROM plans;
          DELETE FROM regulations;
+         DELETE FROM work_projects;
          INSERT INTO projects ({project_cols}, year) SELECT {project_cols}, {year_expr} FROM {schema}.projects;
          INSERT INTO issues ({issue_cols}, year, seq_no) SELECT {issue_cols}, {year_expr}, {issue_seq_expr} FROM {schema}.issues;
          INSERT INTO plans ({plan_cols}, year, parent_id, seq_no) SELECT {plan_cols}, {year_expr}, {parent_expr}, {plan_seq_expr} FROM {schema}.plans;
@@ -217,6 +233,15 @@ fn copy_business_tables(tx: &Connection, schema: &str) -> Result<(), String> {
     );
     tx.execute_batch(&sql)
         .map_err(|e| format!("恢复数据失败：{e}"))?;
+    // 旧版备份/迁移包没有工作项目表：跳过复制，当前库的工作项目表保持为空
+    if has_work_projects {
+        tx.execute_batch(&format!(
+            "INSERT INTO work_projects (id, year, name, status, owner, start_date, end_date, folder_path, created_at, updated_at)
+             SELECT id, year, name, status, owner, start_date, end_date, folder_path, created_at, updated_at
+             FROM {schema}.work_projects;"
+        ))
+        .map_err(|e| format!("恢复工作项目失败：{e}"))?;
+    }
     // 旧版备份/迁移包没有年度列：按日期字段回填，避免数据全部变成未分类
     if !has_year {
         crate::db::backfill_years(tx)?;
@@ -272,17 +297,15 @@ pub fn peek_migration(path: &str) -> Result<MigrationInfo, String> {
         return Err("迁移包已损坏，无法导入".into());
     }
     for table in ["projects", "issues", "plans", "regulations"] {
-        let exists: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?1",
-                params![table],
-                |r| r.get(0),
-            )
-            .map_err(|e| format!("校验迁移包失败：{e}"))?;
-        if exists == 0 {
+        if !has_table(&conn, "main", table)? {
             return Err(format!("迁移包缺少数据表：{table}"));
         }
     }
+    let work_projects = if has_table(&conn, "main", "work_projects")? {
+        count_rows(&conn, "work_projects")?
+    } else {
+        0
+    };
     let schema_version: i64 = conn
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .map_err(|e| format!("读取迁移包版本失败：{e}"))?;
@@ -294,6 +317,7 @@ pub fn peek_migration(path: &str) -> Result<MigrationInfo, String> {
         issues: count_rows(&conn, "issues")?,
         plans: count_rows(&conn, "plans")?,
         regulations: count_rows(&conn, "regulations")?,
+        work_projects,
         schema_version,
     })
 }

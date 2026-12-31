@@ -80,6 +80,8 @@ export function statusClass(s: string): string {
     计划中: "pill-gray",
     已立项: "pill-purple",
     已调整: "pill-amber",
+    筹备中: "pill-gray",
+    完成归档: "pill-green",
   };
   return map[s] || "pill-gray";
 }

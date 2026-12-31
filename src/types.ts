@@ -71,14 +71,26 @@ export interface Regulation {
   updatedDate: string;
 }
 
+export interface WorkProject {
+  id: number;
+  year: string;
+  name: string;
+  status: string;
+  owner: string;
+  startDate: string;
+  endDate: string;
+  folderPath: string;
+}
+
 export interface AllData {
   projects: Project[];
   issues: Issue[];
   plans: Plan[];
   regulations: Regulation[];
+  workProjects: WorkProject[];
 }
 
-export type TableKey = "projects" | "issues" | "plans" | "regulations";
+export type TableKey = "projects" | "issues" | "plans" | "regulations" | "workProjects";
 
 /** 表格列定义：key 同时用于单元格插槽名 cell-<key> */
 export interface TableColumn {
@@ -138,5 +150,6 @@ export interface MigrationInfo {
   issues: number;
   plans: number;
   regulations: number;
+  workProjects: number;
   schemaVersion: number;
 }

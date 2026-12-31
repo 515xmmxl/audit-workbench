@@ -7,6 +7,8 @@ export const ISSUE_STATUS = ["未整改", "整改中", "已销号"];
 export const REG_CATEGORIES = ["财务", "内控", "工程", "国资监管", "其他"];
 export const PLAN_LEVELS = ["集团级", "公司级"];
 export const PLAN_STATUS = ["计划中", "已立项", "进行中", "已完成", "已调整"];
+/** 工作项目状态：固定三档，不走设置项配置（与后端 WORK_PROJECT_STATUS 保持一致） */
+export const WORK_PROJECT_STATUS = ["筹备中", "进行中", "完成归档"];
 
 export interface OptionGroupDef {
   key: string;

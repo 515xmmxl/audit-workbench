@@ -9,6 +9,8 @@ pub const ISSUE_STATUS: [&str; 3] = ["未整改", "整改中", "已销号"];
 pub const REG_CATEGORIES: [&str; 5] = ["财务", "内控", "工程", "国资监管", "其他"];
 pub const PLAN_LEVELS: [&str; 2] = ["集团级", "公司级"];
 pub const PLAN_STATUS: [&str; 5] = ["计划中", "已立项", "进行中", "已完成", "已调整"];
+/// 工作项目状态（固定三档，不走设置项配置，与前端 options.ts 保持一致）
+pub const WORK_PROJECT_STATUS: [&str; 3] = ["筹备中", "进行中", "完成归档"];
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -152,6 +154,27 @@ pub struct Regulation {
     pub updated_date: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkProject {
+    #[serde(default)]
+    pub id: i64,
+    #[serde(default)]
+    pub year: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub owner: String,
+    #[serde(default)]
+    pub start_date: String,
+    #[serde(default)]
+    pub end_date: String,
+    #[serde(default)]
+    pub folder_path: String,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AllData {
@@ -159,4 +182,5 @@ pub struct AllData {
     pub issues: Vec<Issue>,
     pub plans: Vec<Plan>,
     pub regulations: Vec<Regulation>,
+    pub work_projects: Vec<WorkProject>,
 }

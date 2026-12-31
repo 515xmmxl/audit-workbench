@@ -60,6 +60,8 @@ pub fn run() {
             commands::save_issue,
             commands::save_plan,
             commands::save_regulation,
+            commands::save_work_project,
+            commands::set_work_project_status,
             commands::delete_record,
             commands::delete_records,
             commands::close_issue,
@@ -76,6 +78,7 @@ pub fn run() {
             commands::export_migration,
             commands::import_migration,
             commands::open_url,
+            commands::open_folder,
         ])
         .run(tauri::generate_context!())
         .expect("error while running 内审工作台");

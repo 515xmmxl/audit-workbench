@@ -90,6 +90,22 @@ CREATE TABLE IF NOT EXISTS settings (
 );
 "#;
 
+/// v6：工作项目（名称唯一，关联本机文件夹）
+const SCHEMA_V6: &str = r#"
+CREATE TABLE IF NOT EXISTS work_projects (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  year TEXT NOT NULL DEFAULT '',
+  name TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT '',
+  owner TEXT NOT NULL DEFAULT '',
+  start_date TEXT NOT NULL DEFAULT '',
+  end_date TEXT NOT NULL DEFAULT '',
+  folder_path TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+"#;
+
 /// 口径：问题去重键 = 问题描述 + 责任单位
 pub fn issue_key(description: &str, unit: &str) -> String {
     format!("{}||{}", description.trim(), unit.trim())
@@ -167,6 +183,13 @@ fn migrate(conn: &Connection) -> Result<(), String> {
         fill_missing_seq_no(conn)?;
         backfill_project_seq(conn)?;
         conn.execute_batch("PRAGMA user_version = 5;")
+            .map_err(|e| format!("写入数据库版本失败：{e}"))?;
+    }
+    if version < 6 {
+        // v6：新增「工作项目」模块
+        conn.execute_batch(SCHEMA_V6)
+            .map_err(|e| format!("创建工作项目表失败：{e}"))?;
+        conn.execute_batch("PRAGMA user_version = 6;")
             .map_err(|e| format!("写入数据库版本失败：{e}"))?;
     }
     Ok(())
@@ -355,11 +378,13 @@ pub fn load_all(conn: &Connection) -> Result<AllData, String> {
     let issues = load_issues(conn)?;
     let plans = load_plans(conn)?;
     let regulations = load_regulations(conn)?;
+    let work_projects = load_work_projects(conn)?;
     Ok(AllData {
         projects,
         issues,
         plans,
         regulations,
+        work_projects,
     })
 }
 
@@ -497,6 +522,34 @@ fn load_regulations(conn: &Connection) -> Result<Vec<Regulation>, String> {
                 summary: r.get("summary")?,
                 url: r.get("url")?,
                 updated_date: r.get("updated_date")?,
+            })
+        })
+        .map_err(e2s)?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row.map_err(e2s)?);
+    }
+    Ok(out)
+}
+
+fn load_work_projects(conn: &Connection) -> Result<Vec<WorkProject>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, year, name, status, owner, start_date, end_date, folder_path
+             FROM work_projects ORDER BY id ASC",
+        )
+        .map_err(e2s)?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(WorkProject {
+                id: r.get("id")?,
+                year: r.get("year")?,
+                name: r.get("name")?,
+                status: r.get("status")?,
+                owner: r.get("owner")?,
+                start_date: r.get("start_date")?,
+                end_date: r.get("end_date")?,
+                folder_path: r.get("folder_path")?,
             })
         })
         .map_err(e2s)?;
@@ -735,6 +788,68 @@ pub fn update_regulation(conn: &Connection, r: &Regulation) -> Result<(), String
     Ok(())
 }
 
+/* ---------------- 工作项目 ---------------- */
+
+/// 工作项目状态固定三档，空值按默认「筹备中」处理，非法值直接拒绝
+fn normalize_work_project_status(status: &str) -> Result<String, String> {
+    let s = status.trim();
+    let value = if s.is_empty() { WORK_PROJECT_STATUS[0] } else { s };
+    if !WORK_PROJECT_STATUS.contains(&value) {
+        return Err(format!("不支持的工作项目状态：{s}"));
+    }
+    Ok(value.to_string())
+}
+
+fn insert_work_project(conn: &Connection, w: &WorkProject, status: &str) -> Result<i64, String> {
+    conn.execute(
+        "INSERT INTO work_projects (year, name, status, owner, start_date, end_date, folder_path)
+         VALUES (?1,?2,?3,?4,?5,?6,?7)",
+        params![
+            w.year,
+            w.name,
+            status,
+            w.owner,
+            w.start_date,
+            w.end_date,
+            w.folder_path
+        ],
+    )
+    .map_err(|e| format!("保存工作项目失败：{e}"))?;
+    Ok(conn.last_insert_rowid())
+}
+
+fn update_work_project(conn: &Connection, w: &WorkProject, status: &str) -> Result<(), String> {
+    conn.execute(
+        "UPDATE work_projects SET year=?1, name=?2, status=?3, owner=?4, start_date=?5, end_date=?6,
+            folder_path=?7, updated_at=datetime('now','localtime')
+         WHERE id=?8",
+        params![
+            w.year,
+            w.name,
+            status,
+            w.owner,
+            w.start_date,
+            w.end_date,
+            w.folder_path,
+            w.id
+        ],
+    )
+    .map_err(|e| format!("更新工作项目失败：{e}"))?;
+    Ok(())
+}
+
+pub fn set_work_project_status(conn: &mut Connection, id: i64, status: &str) -> Result<(), String> {
+    let status = normalize_work_project_status(status)?;
+    let tx = conn.transaction().map_err(e2s)?;
+    tx.execute(
+        "UPDATE work_projects SET status=?1, updated_at=datetime('now','localtime') WHERE id=?2",
+        params![status, id],
+    )
+    .map_err(|e| format!("切换状态失败：{e}"))?;
+    tx.commit().map_err(e2s)?;
+    Ok(())
+}
+
 /* ---------------- 带事务的保存 ---------------- */
 
 /// 计划状态自动同步：仅当计划下关联项目全部「已完成」时，才把计划置为已完成
@@ -900,6 +1015,29 @@ pub fn save_regulation(conn: &mut Connection, r: &Regulation) -> Result<i64, Str
     Ok(id)
 }
 
+pub fn save_work_project(conn: &mut Connection, w: &WorkProject) -> Result<i64, String> {
+    if w.name.trim().is_empty() {
+        return Err("请填写项目名称".into());
+    }
+    let status = normalize_work_project_status(&w.status)?;
+    let tx = conn.transaction().map_err(e2s)?;
+    // 工作项目按名称查重（全表，不限年度）
+    ensure_unique(
+        &tx,
+        "SELECT EXISTS(SELECT 1 FROM work_projects WHERE TRIM(name) = TRIM(?1) AND id <> ?2)",
+        &[&w.name, &w.id],
+        &format!("已存在同名工作项目「{}」，请修改名称后再保存", w.name.trim()),
+    )?;
+    let id = if w.id > 0 {
+        update_work_project(&tx, w, &status)?;
+        w.id
+    } else {
+        insert_work_project(&tx, w, &status)?
+    };
+    tx.commit().map_err(e2s)?;
+    Ok(id)
+}
+
 /* ---------------- 删除 / 一键办结 ---------------- */
 
 pub fn delete_record(conn: &mut Connection, table: &str, id: i64) -> Result<(), String> {
@@ -916,6 +1054,7 @@ pub fn delete_records(conn: &mut Connection, table: &str, ids: &[i64]) -> Result
         "issues" => "DELETE FROM issues WHERE id = ?1",
         "plans" => "DELETE FROM plans WHERE id = ?1",
         "regulations" => "DELETE FROM regulations WHERE id = ?1",
+        "workProjects" => "DELETE FROM work_projects WHERE id = ?1",
         _ => return Err(format!("未知的数据类型：{table}")),
     };
     let tx = conn.transaction().map_err(e2s)?;

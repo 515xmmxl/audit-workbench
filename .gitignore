@@ -6,6 +6,7 @@ dist-ssr
 .vscode/*
 !.vscode/extensions.json
 .idea
+.rust
 
 # Rust / Tauri
 src-tauri/target

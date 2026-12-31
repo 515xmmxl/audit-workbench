@@ -57,6 +57,22 @@ pub fn save_regulation(state: State<'_, AppState>, record: Regulation) -> Result
 }
 
 #[tauri::command]
+pub fn save_work_project(state: State<'_, AppState>, record: WorkProject) -> Result<i64, String> {
+    let mut conn = lock_db(&state)?;
+    db::save_work_project(&mut conn, &record)
+}
+
+#[tauri::command]
+pub fn set_work_project_status(
+    state: State<'_, AppState>,
+    id: i64,
+    status: String,
+) -> Result<(), String> {
+    let mut conn = lock_db(&state)?;
+    db::set_work_project_status(&mut conn, id, &status)
+}
+
+#[tauri::command]
 pub fn delete_record(state: State<'_, AppState>, table: String, id: i64) -> Result<(), String> {
     let mut conn = lock_db(&state)?;
     db::delete_record(&mut conn, &table, id)
@@ -281,6 +297,44 @@ pub fn open_url(url: String) -> Result<(), String> {
             .arg(u)
             .spawn()
             .map_err(|e| format!("打开链接失败：{e}"))?;
+    }
+    Ok(())
+}
+
+/// 用系统文件管理器打开本机文件夹（仅允许已存在的目录）
+#[tauri::command]
+pub fn open_folder(path: String) -> Result<(), String> {
+    let p = path.trim();
+    if p.is_empty() {
+        return Err("未设置文件夹路径".into());
+    }
+    let dir = std::path::Path::new(p);
+    if !dir.exists() {
+        return Err(format!("文件夹不存在或已失效：{p}"));
+    }
+    if !dir.is_dir() {
+        return Err(format!("路径不是文件夹：{p}"));
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("explorer")
+            .arg(dir)
+            .spawn()
+            .map_err(|e| format!("打开文件夹失败：{e}"))?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(dir)
+            .spawn()
+            .map_err(|e| format!("打开文件夹失败：{e}"))?;
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(dir)
+            .spawn()
+            .map_err(|e| format!("打开文件夹失败：{e}"))?;
     }
     Ok(())
 }

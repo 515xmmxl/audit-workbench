@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
+import { open } from "@tauri-apps/plugin-dialog";
 import { message } from "../appDialog";
 import { api } from "../api";
 import {
@@ -10,10 +11,11 @@ import {
   PLAN_STATUS,
   PROJECT_STATUS,
   REG_CATEGORIES,
+  WORK_PROJECT_STATUS,
   YES_NO,
 } from "../options";
 import { reload, selectableValues, store, ui } from "../store";
-import type { Issue, Plan, Project, Regulation, TableKey } from "../types";
+import type { Issue, Plan, Project, Regulation, TableKey, WorkProject } from "../types";
 import { centsToYuanInput, errText, normDate, parsePct, parseYuanCents, yuanToCents } from "../utils";
 import YearSelect from "./YearSelect.vue";
 
@@ -25,6 +27,7 @@ const kindNames: Record<TableKey, string> = {
   issues: "问题",
   plans: "计划",
   regulations: "法规",
+  workProjects: "工作项目",
 };
 const title = computed(() => {
   if (!ui.modal) return "";
@@ -102,8 +105,35 @@ const rf = reactive({
   updatedDate: "",
 });
 
+const wf = reactive({
+  id: 0,
+  year: "",
+  name: "",
+  status: WORK_PROJECT_STATUS[0],
+  owner: "",
+  startDate: "",
+  endDate: "",
+  folderPath: "",
+});
+
 function defaultYear(): string {
   return store.currentYear || String(new Date().getFullYear());
+}
+
+/** 通过系统文件夹选择对话框设置工作项目的文件夹路径 */
+async function pickFolder() {
+  try {
+    const selected = await open({
+      directory: true,
+      multiple: false,
+      title: "选择项目文件夹",
+    });
+    if (selected && !Array.isArray(selected)) {
+      wf.folderPath = selected;
+    }
+  } catch (e) {
+    await message(`选择文件夹失败：${errText(e)}`, { title: "选择文件夹", kind: "error" });
+  }
 }
 
 /** 应上缴管理费 = 含税结算金额 × 管理费上缴比例（任一字段变化时自动重算） */
@@ -225,6 +255,18 @@ watch(
         status: r?.status || PLAN_STATUS[0],
         remark: r?.remark ?? "",
       });
+    } else if (m.kind === "workProjects") {
+      const r = m.record as WorkProject | null;
+      Object.assign(wf, {
+        id: r?.id ?? 0,
+        year: r ? r.year ?? "" : defaultYear(),
+        name: r?.name ?? "",
+        status: r?.status || WORK_PROJECT_STATUS[0],
+        owner: r?.owner ?? "",
+        startDate: r?.startDate ?? "",
+        endDate: r?.endDate ?? "",
+        folderPath: r?.folderPath ?? "",
+      });
     } else {
       const r = m.record as Regulation | null;
       Object.assign(rf, {
@@ -320,6 +362,19 @@ async function onSubmit() {
         remark: plf.remark.trim(),
       };
       await api.savePlan(record);
+    } else if (kind.value === "workProjects") {
+      if (!wf.name.trim()) throw new Error("请填写项目名称");
+      const record: WorkProject = {
+        id: wf.id,
+        year: wf.year,
+        name: wf.name.trim(),
+        status: wf.status,
+        owner: wf.owner.trim(),
+        startDate: normDate(wf.startDate),
+        endDate: normDate(wf.endDate),
+        folderPath: wf.folderPath.trim(),
+      };
+      await api.saveWorkProject(record);
     } else {
       if (!rf.title.trim()) throw new Error("请填写法规标题");
       const record: Regulation = {
@@ -454,6 +509,31 @@ async function onSubmit() {
           </div>
         </form>
 
+        <!-- 工作项目 -->
+        <form v-else-if="kind === 'workProjects'" class="form" @submit.prevent="onSubmit">
+          <YearSelect v-model="wf.year" />
+          <label><span class="req">项目名称</span><input v-model="wf.name" placeholder="如：2026年度内控自查项目" required type="text" /></label>
+          <div class="form-row">
+            <label>状态<select v-model="wf.status"><option v-for="o in WORK_PROJECT_STATUS" :key="o" :value="o">{{ o }}</option></select></label>
+            <label>负责人<input v-model="wf.owner" placeholder="如：张伟" type="text" /></label>
+          </div>
+          <div class="form-row">
+            <label>开始日期<input v-model="wf.startDate" type="date" /></label>
+            <label>结束日期<input v-model="wf.endDate" type="date" /></label>
+          </div>
+          <label>文件夹路径
+            <div class="folder-pick">
+              <input :value="wf.folderPath" placeholder="点击右侧按钮选择本机文件夹" readonly type="text" />
+              <button class="btn btn-ghost btn-sm" type="button" @click="pickFolder">选择文件夹</button>
+              <button v-if="wf.folderPath" class="btn btn-ghost btn-sm" type="button" @click="wf.folderPath = ''">清除</button>
+            </div>
+          </label>
+          <div class="form-actions">
+            <button class="btn btn-ghost" type="button" @click="close">取消</button>
+            <button class="btn btn-primary" :disabled="saving" type="submit">{{ saving ? "保存中..." : "保存" }}</button>
+          </div>
+        </form>
+
         <!-- 法规制度 -->
         <form v-else-if="kind === 'regulations'" class="form" @submit.prevent="onSubmit">
           <YearSelect v-model="rf.year" />
@@ -504,3 +584,9 @@ async function onSubmit() {
     </div>
   </div>
 </template>
+
+<style scoped>
+.folder-pick{display:flex;gap:8px;align-items:center}
+.folder-pick input{flex:1;min-width:0}
+.folder-pick .btn{flex:none;min-height:40px}
+</style>

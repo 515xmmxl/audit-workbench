@@ -7,6 +7,7 @@ import ProjectsPanel from "./components/ProjectsPanel.vue";
 import IssuesPanel from "./components/IssuesPanel.vue";
 import PlansPanel from "./components/PlansPanel.vue";
 import RegulationsPanel from "./components/RegulationsPanel.vue";
+import WorkProjectsPanel from "./components/WorkProjectsPanel.vue";
 import RecordModal from "./components/RecordModal.vue";
 import ImportDialog from "./components/ImportDialog.vue";
 import DataDialog from "./components/DataDialog.vue";
@@ -19,6 +20,7 @@ import { errText } from "./utils";
 const tabs = [
   { key: "overview", label: "总览" },
   { key: "plans", label: "审计计划" },
+  { key: "workProjects", label: "工作项目" },
   { key: "projects", label: "审计项目" },
   { key: "issues", label: "问题整改" },
   { key: "regulations", label: "法规制度" },
@@ -95,13 +97,22 @@ onMounted(async () => {
                 stroke-width="1.8"
               />
             </svg>
-            <svg v-else fill="none" height="18" viewBox="0 0 24 24" width="18">
+            <svg v-else-if="t.key === 'regulations'" fill="none" height="18" viewBox="0 0 24 24" width="18">
               <path
                 d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5z"
                 stroke="currentColor"
                 stroke-width="1.8"
               />
               <path d="M8 8h8M8 12h8M8 16h5" stroke="currentColor" stroke-linecap="round" stroke-width="1.8" />
+            </svg>
+            <svg v-else fill="none" height="18" viewBox="0 0 24 24" width="18">
+              <rect height="13" rx="2" stroke="currentColor" stroke-width="1.8" width="18" x="3" y="7" />
+              <path
+                d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 12h18"
+                stroke="currentColor"
+                stroke-linejoin="round"
+                stroke-width="1.8"
+              />
             </svg>
             <span class="side-label">{{ t.label }}</span>
           </button>
@@ -132,6 +143,7 @@ onMounted(async () => {
         <ProjectsPanel v-show="store.activeTab === 'projects'" />
         <IssuesPanel v-show="store.activeTab === 'issues'" />
         <RegulationsPanel v-show="store.activeTab === 'regulations'" />
+        <WorkProjectsPanel v-show="store.activeTab === 'workProjects'" />
       </main>
     </div>
   </div>

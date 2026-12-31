@@ -12,6 +12,7 @@ import type {
   Project,
   Regulation,
   TableKey,
+  WorkProject,
 } from "./types";
 
 export const api = {
@@ -21,6 +22,9 @@ export const api = {
   saveIssue: (record: Issue) => invoke<number>("save_issue", { record }),
   savePlan: (record: Plan) => invoke<number>("save_plan", { record }),
   saveRegulation: (record: Regulation) => invoke<number>("save_regulation", { record }),
+  saveWorkProject: (record: WorkProject) => invoke<number>("save_work_project", { record }),
+  setWorkProjectStatus: (id: number, status: string) =>
+    invoke<void>("set_work_project_status", { id, status }),
 
   deleteRecord: (table: TableKey, id: number) => invoke<void>("delete_record", { table, id }),
   deleteRecords: (table: TableKey, ids: number[]) =>
@@ -52,4 +56,5 @@ export const api = {
   importMigration: (path: string) => invoke<MigrationInfo>("import_migration", { path }),
 
   openUrl: (url: string) => invoke<void>("open_url", { url }),
+  openFolder: (path: string) => invoke<void>("open_folder", { path }),
 };

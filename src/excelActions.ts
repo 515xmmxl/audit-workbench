@@ -5,12 +5,13 @@ import { store, ui } from "./store";
 import type { TableKey } from "./types";
 import { errText, timestampForFile } from "./utils";
 
-/** 各数据类型的显示名（与后端 Kind::label 保持一致） */
+/** 各数据类型的显示名（与后端 Kind::label 保持一致；工作项目不支持 Excel 导入导出） */
 export const KIND_LABELS: Record<TableKey, string> = {
   plans: "审计计划",
   projects: "审计项目",
   issues: "问题整改",
   regulations: "法规制度",
+  workProjects: "工作项目",
 };
 
 /** 菜单内导入：选择文件后打开预览，类型由当前菜单决定 */

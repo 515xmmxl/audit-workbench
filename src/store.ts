@@ -1,6 +1,6 @@
 import { computed, reactive } from "vue";
 import { api } from "./api";
-import type { Issue, Plan, Project, Regulation, TableKey } from "./types";
+import type { Issue, Plan, Project, Regulation, TableKey, WorkProject } from "./types";
 import { daysDiff, fmtDate } from "./utils";
 
 export const store = reactive({
@@ -10,6 +10,7 @@ export const store = reactive({
   issues: [] as Issue[],
   plans: [] as Plan[],
   regulations: [] as Regulation[],
+  workProjects: [] as WorkProject[],
   /** 可配置的下拉选项（key 与后端 option_items 分组一致） */
   options: {} as Record<string, string[]>,
   activeTab: "overview",
@@ -17,7 +18,7 @@ export const store = reactive({
   currentYear: "",
 });
 
-export type AnyRecord = Project | Issue | Plan | Regulation;
+export type AnyRecord = Project | Issue | Plan | Regulation | WorkProject;
 
 export const ui = reactive<{
   modal: { kind: TableKey; record: AnyRecord | null } | null;
@@ -41,6 +42,7 @@ export async function reload(): Promise<void> {
   store.issues = data.issues;
   store.plans = data.plans;
   store.regulations = data.regulations;
+  store.workProjects = data.workProjects;
   try {
     store.options = await api.getOptions();
   } catch {
@@ -73,10 +75,10 @@ export function matchYear(r: { year: string }): boolean {
   return !store.currentYear || (r.year || "") === store.currentYear;
 }
 
-/** 可选年度：四类数据中出现过的年度 + 当前自然年，按年份倒序 */
+/** 可选年度：各模块数据中出现过的年度 + 当前自然年，按年份倒序 */
 export const years = computed<string[]>(() => {
   const set = new Set<string>();
-  for (const list of [store.projects, store.issues, store.plans, store.regulations]) {
+  for (const list of [store.projects, store.issues, store.plans, store.regulations, store.workProjects]) {
     for (const r of list) {
       if (r.year) set.add(r.year);
     }

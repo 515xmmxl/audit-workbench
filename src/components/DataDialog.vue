@@ -83,7 +83,7 @@ async function onExportMigration() {
     if (!target) return;
     const info = await api.exportMigration(target);
     await message(
-      `迁移包已导出：${info.path}\n\n项目 ${info.projects} 个、问题 ${info.issues} 个、计划 ${info.plans} 个、法规 ${info.regulations} 条。\n\n请将文件拷贝到新电脑，在新电脑上使用「导入迁移包」。`,
+      `迁移包已导出：${info.path}\n\n项目 ${info.projects} 个、问题 ${info.issues} 个、计划 ${info.plans} 个、法规 ${info.regulations} 条、工作项目 ${info.workProjects} 个。\n\n请将文件拷贝到新电脑，在新电脑上使用「导入迁移包」。`,
       { title: "导出迁移包", kind: "info" },
     );
   } catch (e) {
@@ -105,14 +105,14 @@ async function onImportMigration() {
     if (!selected || Array.isArray(selected)) return;
     const info = await api.peekMigration(selected);
     const ok = await confirm(
-      `迁移包时间：${info.createdAt}\n数据量：项目 ${info.projects} 个、问题 ${info.issues} 个、计划 ${info.plans} 个、法规 ${info.regulations} 条\n\n导入会覆盖本机全部数据（导入前会自动备份当前数据）。\n\n确定导入吗？`,
+      `迁移包时间：${info.createdAt}\n数据量：项目 ${info.projects} 个、问题 ${info.issues} 个、计划 ${info.plans} 个、法规 ${info.regulations} 条、工作项目 ${info.workProjects} 个\n\n导入会覆盖本机全部数据（导入前会自动备份当前数据）。\n\n确定导入吗？`,
       { title: "导入迁移包", kind: "warning", okLabel: "导入", cancelLabel: "取消" },
     );
     if (!ok) return;
     const imported = await api.importMigration(selected);
     await reload();
     await message(
-      `已导入 ${imported.createdAt} 的迁移包：项目 ${imported.projects} 个、问题 ${imported.issues} 个、计划 ${imported.plans} 个、法规 ${imported.regulations} 条。\n\n导入前的数据已自动备份。`,
+      `已导入 ${imported.createdAt} 的迁移包：项目 ${imported.projects} 个、问题 ${imported.issues} 个、计划 ${imported.plans} 个、法规 ${imported.regulations} 条、工作项目 ${imported.workProjects} 个。\n\n导入前的数据已自动备份。`,
       { title: "导入完成", kind: "info" },
     );
   } catch (e) {

@@ -19,6 +19,7 @@ permissions:
 jobs:
   release-windows:
     runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
